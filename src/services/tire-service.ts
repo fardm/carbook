@@ -129,7 +129,7 @@ export function rotateVehicleTires(params: RotateTiresParams): {
   store.update((draft) => {
     result = rotateTires(draft, params);
   });
-  if (!result) throw new Error("چرخش لاستیک انجام نشد");
+  if (!result) throw new Error("جابه‌جایی لاستیک انجام نشد");
   return result;
 }
 
@@ -157,7 +157,7 @@ export function replaceVehicleTires(params: ReplaceTiresParams): {
   store.update((draft) => {
     result = replaceTires(draft, params);
   });
-  if (!result) throw new Error("تعویض لاستیک انجام نشد");
+  if (!result) throw new Error("جایگزینی لاستیک انجام نشد");
   return result;
 }
 
@@ -305,7 +305,7 @@ export function createTireReminder(
       vehicleId: tire.vehicleId,
       title:
         options?.title ??
-        `تعویض لاستیک ${tire.brand} (${getTirePositionDisplayName(tire.currentPosition)})`,
+        `جایگزینی لاستیک ${tire.brand} (${getTirePositionDisplayName(tire.currentPosition)})`,
       description:
         calculation.suggestedReplacementDate != null
           ? `تاریخ پیشنهادی تعویض: ${calculation.suggestedReplacementDate}`

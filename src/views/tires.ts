@@ -218,7 +218,9 @@ function tiresListHtml(): string {
     // link to the vehicle page. Nothing else renders without a vehicle.
     return `
       <div class="page-header"><h1 class="view-title">${t("tires.title")}</h1></div>
-      <div class="services-toolbar-row">${tireVehicleToolbarHtml(dataset, null)}</div>
+      <div class="services-toolbar-row">
+        <div class="services-toolbar tire-toolbar">${tireVehicleGroupHtml(dataset, null)}</div>
+      </div>
       <section class="card services-empty">
         <span class="services-empty__icon" data-icon="car-front"></span>
         <p class="services-empty__text">${t("services.noVehicles")}</p>
@@ -232,20 +234,24 @@ function tiresListHtml(): string {
   return `
     <div class="page-header">
       <h1 class="view-title">${t("tires.title")}</h1>
-      <div class="page-header__actions tire-page-actions">
-        <button type="button" class="btn btn--secondary js-rotate">
-          <span data-icon="refresh-cw"></span>${t("tires.rotate")}
-        </button>
-        <button type="button" class="btn btn--secondary js-replace">
-          <span data-icon="repeat"></span>${t("tires.replace")}
-        </button>
-        <button type="button" class="btn btn--filled js-add-tire">
-          <span data-icon="plus"></span>${t("tires.addTire")}
-        </button>
-      </div>
     </div>
 
-    <div class="services-toolbar-row">${tireVehicleToolbarHtml(dataset, vehicleId)}</div>
+    <div class="services-toolbar-row">
+      <div class="services-toolbar tire-toolbar">
+        ${tireVehicleGroupHtml(dataset, vehicleId)}
+        <div class="page-header__actions tire-page-actions">
+          <button type="button" class="btn btn--secondary js-rotate">
+            <span data-icon="refresh-cw"></span>${t("tires.rotate")}
+          </button>
+          <button type="button" class="btn btn--secondary js-replace">
+            <span data-icon="repeat"></span>${t("tires.replace")}
+          </button>
+          <button type="button" class="btn btn--filled js-add-tire">
+            <span data-icon="plus"></span>${t("tires.addTire")}
+          </button>
+        </div>
+      </div>
+    </div>
 
     ${carSchematicHtml(vehicleId)}
 
@@ -275,8 +281,11 @@ function accordionHtml(title: string, bodyHtml: string): string {
  * popover list. The tire set always belongs to exactly one vehicle, so every
  * action on the page (install, edit, rotate, replace, history, reminder)
  * works on the selected vehicle only.
+ *
+ * Rendered in the toolbar row under the page title, as its own group next to
+ * the action buttons.
  */
-function tireVehicleToolbarHtml(
+function tireVehicleGroupHtml(
   dataset: ReturnType<typeof store.get>,
   selectedId: string | null,
 ): string {
@@ -301,7 +310,6 @@ function tireVehicleToolbarHtml(
     )
     .join("");
   return `
-    <div class="services-toolbar">
       <div class="services-toolbar__controls">
         <div class="vehicle-menu${state.vehicleMenuOpen ? " vehicle-menu--open" : ""}">
           ${state.vehicleMenuOpen ? `<div class="card-menu__backdrop js-tire-vehicle-menu-close"></div>` : ""}
@@ -320,7 +328,6 @@ function tireVehicleToolbarHtml(
           }
         </div>
       </div>
-    </div>
   `;
 }
 
@@ -472,7 +479,7 @@ function eventCardHtml(event: TireEvent): string {
         ? ` — ${t(STATUS_LABELS[item.newStatus])}`
         : "";
       const newTire = item.newTireId
-        ? ` — ${t("tires.replace")} ${escHtml(item.newTireId)}`
+        ? ` — ${t("tires.eventReplacement")} ${escHtml(item.newTireId)}`
         : "";
       return `<li class="tire-history__tire">${name} <span class="tire-muted">${id}</span>${
         change ? ` — ${change}` : ""
@@ -1270,7 +1277,7 @@ function tireReminderModalHtml(tireId: string): string {
   const existing: Reminder | null = getTireReminder(tireId);
   const vehicle = dataset.vehicles.find((v) => v.id === tire.vehicleId);
   const calc = calculateTire(tire, vehicle ?? { currentOdometer: null });
-  const defaultTitle = `تعویض لاستیک ${tire.brand}${tire.model ? ` ${tire.model}` : ""}`;
+  const defaultTitle = `جایگزینی لاستیک ${tire.brand}${tire.model ? ` ${tire.model}` : ""}`;
   const defaultDate = existing?.dueDate ?? calc.suggestedReplacementDate ?? "";
   const defaultKm =
     existing?.dueMileage ?? calc.suggestedReplacementOdometer;

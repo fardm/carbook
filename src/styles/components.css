@@ -3532,6 +3532,16 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   flex-wrap: wrap;
 }
 
+/* Toolbar row under the page title: the vehicle group and the action group
+ * share one row and sit at the two ends. On narrow screens the two groups
+ * wrap instead of squeezing each other. */
+.tire-toolbar {
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: var(--md-space-2);
+}
+
 /* Top-view car schematic. Left/right are the CAR's sides, not the text direction. */
 .tire-car {
   display: flex;

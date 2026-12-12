@@ -407,7 +407,7 @@ export function rotateTires(
     assignments,
     params.eventDate,
     params.odometerAtEvent,
-    params.notes || `چرخش ${assignments.length} لاستیک`,
+    params.notes || `جابه‌جایی ${assignments.length} لاستیک`,
   );
   return { event, assignments };
 }
@@ -534,7 +534,7 @@ export function validateReplacement(
   const selectedIds = params.replacements.map((entry) => entry.oldTireId);
 
   if (params.replacements.length === 0) {
-    errors.push("هیچ لاستیکی برای تعویض انتخاب نشده است");
+    errors.push("هیچ لاستیکی برای جایگزینی انتخاب نشده است");
   }
 
   const targetPositions: TirePosition[] = [];
@@ -595,7 +595,7 @@ export function replaceTires(
     eventType: "replacement",
     eventDate: params.eventDate,
     odometerAtEvent: params.odometerAtEvent,
-    notes: params.notes.trim() || `تعویض ${params.replacements.length} لاستیک`,
+    notes: params.notes.trim() || `جایگزینی ${params.replacements.length} لاستیک`,
     totalCost: params.totalCost,
     createdAt: now,
   };
