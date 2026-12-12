@@ -52,6 +52,9 @@ export interface Tire {
   installationDate: string; // "yyyy-mm-dd"
   installationOdometer: number;
   purchasePrice: number | null;
+  /** Expected tread life of THIS tire in km (health estimate). Independent
+   * of position and rotation. Null/absent = the default lifespan. */
+  expectedLifespanKm?: number | null;
 
   /** Current location and lifecycle state. */
   currentPosition: TirePosition;
@@ -126,6 +129,7 @@ export interface NewTireInfo {
   model: string | null;
   dotCode: string | null;
   purchasePrice: number | null;
+  expectedLifespanKm?: number | null;
   notes: string;
 }
 
@@ -139,6 +143,8 @@ export interface TireReplacement {
 /** Calculated values for one tire, used by the UI. */
 export interface TireCalculation extends TireHealth {
   tire: Tire;
+  /** Lifespan used for this calculation (the tire's own value or default). */
+  expectedLifespanKm: number;
   ageInMonths: number;
   isSpare: boolean;
   isOnVehicle: boolean;

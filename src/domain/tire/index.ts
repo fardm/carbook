@@ -5,6 +5,8 @@ export {
   calculateTireSetSummary,
   editTire,
   installTire,
+  normalizeLifespan,
+  nextTireId,
   validateTireInstallation,
   resolveRotationAssignments,
   rotateTires,

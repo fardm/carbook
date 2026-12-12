@@ -6,7 +6,7 @@
 
 import { store } from "../state/store";
 import { createId } from "../domain/ids";
-import type { Dataset } from "../domain/types";
+import type { Dataset, Reminder } from "../domain/types";
 import type {
   Tire,
   TireEvent,
@@ -174,6 +174,92 @@ export function retireVehicleTire(params: {
   });
   if (!result) throw new Error("خروج لاستیک از چرخه انجام نشد");
   return result;
+}
+
+/** The reminder linked to a tire, if any (one reminder per tire). */
+export function getTireReminder(tireId: string): Reminder | null {
+  return store.get().reminders.find((reminder) => reminder.tireId === tireId) ?? null;
+}
+
+/** Editable values of a tire's replacement reminder. */
+export interface TireReminderParams {
+  tireId: string;
+  title: string;
+  dueDate: string | null;
+  dueMileage: number | null;
+  leadDays: number | null;
+}
+
+/**
+ * Creates or updates the reminder linked to a tire. The tire reminder uses the
+ * same Reminder entity, validation and list as service reminders; it is saved
+ * only when the user confirms the form.
+ */
+export function saveTireReminder(params: TireReminderParams): Reminder {
+  const dataset = store.get();
+  const tire = dataset.tires.find((candidate) => candidate.id === params.tireId);
+  if (!tire || tire.status !== "active") throw new Error("لاستیک فعال یافت نشد");
+
+  const title = params.title.trim();
+  if (title === "") throw new Error("عنوان یادآوری الزامی است");
+  if (params.dueDate == null && params.dueMileage == null) {
+    throw new Error("حداقل تاریخ یا کیلومتر یادآوری را وارد کنید");
+  }
+  if (params.dueMileage != null && (!Number.isFinite(params.dueMileage) || params.dueMileage < 0)) {
+    throw new Error("کیلومتر یادآوری معتبر نیست");
+  }
+
+  const type: Reminder["type"] =
+    params.dueDate != null && params.dueMileage != null
+      ? "date_mileage"
+      : params.dueMileage != null
+        ? "mileage"
+        : "date";
+  const notificationOffsets =
+    params.leadDays != null && Number.isFinite(params.leadDays) && params.leadDays >= 0
+      ? [{ days: Math.round(params.leadDays) }]
+      : [];
+  const now = new Date().toISOString();
+  let saved: Reminder | null = null;
+
+  store.update((draft) => {
+    const existing = draft.reminders.find((reminder) => reminder.tireId === tire.id);
+    if (existing) {
+      existing.title = title;
+      existing.type = type;
+      existing.dueDate = params.dueDate;
+      existing.dueMileage = params.dueMileage;
+      existing.notificationOffsets = notificationOffsets;
+      existing.updatedAt = now;
+      saved = existing;
+      return;
+    }
+    saved = {
+      id: createId(),
+      vehicleId: tire.vehicleId,
+      title,
+      description: '',
+      serviceId: null,
+      syncWithService: false,
+      type,
+      dueDate: params.dueDate,
+      dueMileage: params.dueMileage,
+      notificationOffsets,
+      repeat: "none",
+      repeatWeekday: null,
+      repeatEveryKm: null,
+      enabled: true,
+      lastCompletedDate: null,
+      lastCompletedMileage: null,
+      tireId: tire.id,
+      createdAt: now,
+      updatedAt: now,
+    };
+    draft.reminders.push(saved);
+  });
+
+  if (!saved) throw new Error("ذخیره یادآوری انجام نشد");
+  return saved;
 }
 
 /**

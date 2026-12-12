@@ -84,13 +84,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
 
   // --- Tires & Wheels ---
-  {
-    id: "tires",
-    category: "tiresWheels",
-    icon: "tire",
-    suggestedKm: 40000,
-    kmRange: [30000, 50000],
-  },
+  // "tires" is intentionally not a service: the tire section manages tires.
   {
     id: "wheelBalancing",
     category: "tiresWheels",

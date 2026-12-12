@@ -42,22 +42,45 @@ export function calculateTire(
   tire: Tire,
   vehicle: Pick<Vehicle, "currentOdometer">,
   currentDate: string = todayIso(),
-  expectedLifespanKm: number = DEFAULT_TIRE_LIFESPAN_KM,
+  expectedLifespanKm?: number,
 ): TireCalculation {
+  const lifespan = normalizeLifespan(expectedLifespanKm ?? tire.expectedLifespanKm);
   const health = calculateTireHealth(
     tire,
     vehicle.currentOdometer,
-    expectedLifespanKm,
+    lifespan,
     currentDate,
     DEFAULT_TIRE_LIFESPAN_MONTHS,
   );
   return {
     ...health,
     tire,
+    expectedLifespanKm: lifespan,
     ageInMonths: monthsBetween(tire.installationDate, currentDate),
     isSpare: tire.currentPosition === "spare",
     isOnVehicle: tire.currentPosition !== "spare",
   };
+}
+
+/** A tire's own lifespan, or the app default when absent/invalid. */
+export function normalizeLifespan(value: number | null | undefined): number {
+  if (value == null || !Number.isFinite(value) || value <= 0) {
+    return DEFAULT_TIRE_LIFESPAN_KM;
+  }
+  return Math.round(value);
+}
+
+/**
+ * Next short, readable tire id ("T-0001", "T-0002", …). Unique inside the
+ * dataset; the random UUIDs of older data never match the pattern.
+ */
+export function nextTireId(dataset: Dataset): string {
+  let max = 0;
+  for (const tire of dataset.tires) {
+    const match = /^T-(\d+)$/.exec(tire.id);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `T-${String(max + 1).padStart(4, "0")}`;
 }
 
 export function calculateTireSetSummary(
@@ -138,6 +161,8 @@ export interface InstallTireParams {
   installationDate: string;
   installationOdometer: number;
   purchasePrice: number | null;
+  /** Expected tread life of this tire in km; null = app default. */
+  expectedLifespanKm?: number | null;
   position: TirePosition;
   notes: string;
 }
@@ -153,6 +178,12 @@ export function validateTireInstallation(
   }
   if (params.dotCode != null && !/^\d{4}$/.test(params.dotCode)) {
     errors.push("کد DOT باید چهار رقم باشد");
+  }
+  if (
+    params.expectedLifespanKm != null &&
+    (!Number.isFinite(params.expectedLifespanKm) || params.expectedLifespanKm <= 0)
+  ) {
+    errors.push("کارکرد تخمینی باید عددی مثبت باشد");
   }
   if (!isPositionAvailable(dataset.tires, params.vehicleId, params.position)) {
     errors.push(
@@ -172,7 +203,7 @@ export function installTire(
 
   const now = new Date().toISOString();
   const tire: Tire = {
-    id: createId(),
+    id: nextTireId(draft),
     vehicleId: params.vehicleId,
     brand: params.brand.trim(),
     model: params.model?.trim() || null,
@@ -180,6 +211,7 @@ export function installTire(
     installationDate: params.installationDate,
     installationOdometer: params.installationOdometer,
     purchasePrice: params.purchasePrice,
+    expectedLifespanKm: normalizeLifespan(params.expectedLifespanKm),
     currentPosition: params.position,
     status: "active",
     notes: params.notes.trim(),
@@ -230,6 +262,8 @@ export interface EditTireParams {
   installationDate: string;
   installationOdometer: number;
   purchasePrice: number | null;
+  /** Expected tread life of this tire in km; null = app default. */
+  expectedLifespanKm?: number | null;
   notes: string;
 }
 
@@ -253,6 +287,12 @@ export function editTire(draft: Dataset, params: EditTireParams): Tire {
   if (params.dotCode != null && !/^\d{4}$/.test(params.dotCode)) {
     errors.push("کد DOT باید چهار رقم باشد");
   }
+  if (
+    params.expectedLifespanKm != null &&
+    (!Number.isFinite(params.expectedLifespanKm) || params.expectedLifespanKm <= 0)
+  ) {
+    errors.push("کارکرد تخمینی باید عددی مثبت باشد");
+  }
   if (errors.length > 0) throw new Error(errors.join("؛ "));
 
   tire.brand = params.brand.trim();
@@ -261,6 +301,7 @@ export function editTire(draft: Dataset, params: EditTireParams): Tire {
   tire.installationDate = params.installationDate;
   tire.installationOdometer = params.installationOdometer;
   tire.purchasePrice = params.purchasePrice;
+  tire.expectedLifespanKm = normalizeLifespan(params.expectedLifespanKm);
   tire.notes = params.notes.trim();
   tire.updatedAt = new Date().toISOString();
   return tire;
@@ -528,7 +569,7 @@ export function replaceTires(
     oldTires.push(oldTire);
 
     const newTire: Tire = {
-      id: createId(),
+      id: nextTireId(draft),
       vehicleId: params.vehicleId,
       brand: entry.newTire.brand.trim(),
       model: entry.newTire.model?.trim() || null,
@@ -536,6 +577,7 @@ export function replaceTires(
       installationDate: params.eventDate,
       installationOdometer: params.odometerAtEvent,
       purchasePrice: entry.newTire.purchasePrice,
+      expectedLifespanKm: normalizeLifespan(entry.newTire.expectedLifespanKm),
       currentPosition: position,
       status: "active",
       notes: entry.newTire.notes.trim(),

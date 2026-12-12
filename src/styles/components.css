@@ -3532,10 +3532,6 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   flex-wrap: wrap;
 }
 
-.tire-vehicle-field {
-  max-width: 280px;
-}
-
 /* Top-view car schematic. Left/right are the CAR's sides, not the text direction. */
 .tire-car {
   display: flex;
