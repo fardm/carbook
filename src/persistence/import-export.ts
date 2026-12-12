@@ -59,7 +59,14 @@ const TOP_LEVEL_FIELDS = [
   "serviceHistory",
   "reminders",
   "settings",
+  "tires",
+  "tireEvents",
+  "tireEventItems",
 ] as const;
+
+const TIRE_POSITIONS = ["front_left", "front_right", "rear_left", "rear_right", "spare"] as const;
+const TIRE_STATUSES = ["active", "sold", "scrapped"] as const;
+const TIRE_EVENT_TYPES = ["purchase_install", "rotation", "replacement", "retire"] as const;
 
 const REMINDER_TYPES = ["date", "mileage", "date_mileage"] as const;
 const REPEAT_MODES = ["none", "weekly", "monthly", "yearly", "km"] as const;
@@ -152,6 +159,12 @@ export function validateImportText(text: string): ImportResult {
   validateServiceHistory(raw.serviceHistory, vehicleIds, itemIds, issues);
   validateReminders(raw.reminders, vehicleIds, itemIds, issues);
   validateSettings(raw.settings, vehicleIds, issues);
+
+  const tireIds = new Set<string>();
+  validateTires(raw.tires, vehicleIds, tireIds, issues);
+  const tireEventIds = new Set<string>();
+  validateTireEvents(raw.tireEvents, vehicleIds, tireEventIds, issues);
+  validateTireEventItems(raw.tireEventItems, tireIds, tireEventIds, issues);
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -304,6 +317,9 @@ function validateReminders(
       itemIds.has(v),
     );
     checkField(issues, row, "syncWithService", `${path}.syncWithService`, { type: "boolean" });
+    if ("tireId" in row) {
+      checkField(issues, row, "tireId", `${path}.tireId`, { type: "string", allowNull: true });
+    }
     checkField(issues, row, "type", `${path}.type`, { type: "string", nonEmpty: true }, (v) =>
       (REMINDER_TYPES as readonly string[]).includes(v),
     );
@@ -547,5 +563,111 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
     serviceHistory: raw.serviceHistory as Dataset["serviceHistory"],
     reminders: raw.reminders as Dataset["reminders"],
     settings: raw.settings as Dataset["settings"],
+    tires: raw.tires as Dataset["tires"],
+    tireEvents: raw.tireEvents as Dataset["tireEvents"],
+    tireEventItems: raw.tireEventItems as Dataset["tireEventItems"],
   };
+}
+
+function validateTires(
+  raw: unknown,
+  vehicleIds: Set<string>,
+  seenIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  forEachRow(raw, "tires", issues, (row, path) => {
+    checkId(row, path, seenIds, issues);
+    checkField(issues, row, "vehicleId", `${path}.vehicleId`, { type: "string", nonEmpty: true }, (v) =>
+      vehicleIds.has(v),
+    );
+    checkField(issues, row, "brand", `${path}.brand`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "model", `${path}.model`, { type: "string", allowNull: true });
+    checkField(issues, row, "dotCode", `${path}.dotCode`, { type: "string", allowNull: true }, (v) =>
+      /^\d{4}$/.test(v),
+    );
+    checkField(issues, row, "installationDate", `${path}.installationDate`, {
+      type: "string",
+      nonEmpty: true,
+    }, (v) => isIsoDate(v));
+    checkField(issues, row, "installationOdometer", `${path}.installationOdometer`, {
+      type: "number",
+    }, (v) => Number.isInteger(v) && v >= 0);
+    checkField(issues, row, "purchasePrice", `${path}.purchasePrice`, {
+      type: "number",
+      allowNull: true,
+    }, (v) => v >= 0);
+    checkField(issues, row, "currentPosition", `${path}.currentPosition`, {
+      type: "string",
+      nonEmpty: true,
+    }, (v) => (TIRE_POSITIONS as readonly string[]).includes(v));
+    checkField(issues, row, "status", `${path}.status`, { type: "string", nonEmpty: true }, (v) =>
+      (TIRE_STATUSES as readonly string[]).includes(v),
+    );
+    checkField(issues, row, "notes", `${path}.notes`, { type: "string" });
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
+  });
+}
+
+function validateTireEvents(
+  raw: unknown,
+  vehicleIds: Set<string>,
+  seenIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  forEachRow(raw, "tireEvents", issues, (row, path) => {
+    checkId(row, path, seenIds, issues);
+    checkField(issues, row, "vehicleId", `${path}.vehicleId`, { type: "string", nonEmpty: true }, (v) =>
+      vehicleIds.has(v),
+    );
+    checkField(issues, row, "eventType", `${path}.eventType`, { type: "string", nonEmpty: true }, (v) =>
+      (TIRE_EVENT_TYPES as readonly string[]).includes(v),
+    );
+    checkField(issues, row, "eventDate", `${path}.eventDate`, { type: "string", nonEmpty: true }, (v) =>
+      isIsoDate(v),
+    );
+    checkField(issues, row, "odometerAtEvent", `${path}.odometerAtEvent`, { type: "number" }, (v) =>
+      Number.isInteger(v) && v >= 0,
+    );
+    checkField(issues, row, "notes", `${path}.notes`, { type: "string" });
+    checkField(issues, row, "totalCost", `${path}.totalCost`, { type: "number", allowNull: true }, (v) =>
+      v >= 0,
+    );
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
+  });
+}
+
+function validateTireEventItems(
+  raw: unknown,
+  tireIds: Set<string>,
+  eventIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  const seenIds = new Set<string>();
+  forEachRow(raw, "tireEventItems", issues, (row, path) => {
+    checkId(row, path, seenIds, issues);
+    checkField(issues, row, "tireEventId", `${path}.tireEventId`, { type: "string", nonEmpty: true }, (v) =>
+      eventIds.has(v),
+    );
+    checkField(issues, row, "tireId", `${path}.tireId`, { type: "string", nonEmpty: true }, (v) =>
+      tireIds.has(v),
+    );
+    checkField(issues, row, "fromPosition", `${path}.fromPosition`, { type: "string", allowNull: true }, (v) =>
+      (TIRE_POSITIONS as readonly string[]).includes(v),
+    );
+    checkField(issues, row, "toPosition", `${path}.toPosition`, { type: "string", allowNull: true }, (v) =>
+      (TIRE_POSITIONS as readonly string[]).includes(v),
+    );
+    checkField(issues, row, "newTireId", `${path}.newTireId`, { type: "string", allowNull: true }, (v) =>
+      tireIds.has(v),
+    );
+    checkField(issues, row, "newStatus", `${path}.newStatus`, { type: "string", allowNull: true }, (v) =>
+      (TIRE_STATUSES as readonly string[]).includes(v),
+    );
+    checkField(issues, row, "individualCost", `${path}.individualCost`, {
+      type: "number",
+      allowNull: true,
+    }, (v) => v >= 0);
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
+  });
 }

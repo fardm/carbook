@@ -35,6 +35,7 @@ export function normalizeReminder(raw: unknown): Reminder | null {
     title: typeof row.title === "string" ? row.title : "",
     description: typeof row.description === "string" ? row.description : "",
     serviceId: typeof row.serviceId === "string" && row.serviceId !== "" ? row.serviceId : null,
+    tireId: typeof row.tireId === "string" && row.tireId !== "" ? row.tireId : null,
     // Only an explicit true synchronizes; missing/legacy → manual reminder.
     syncWithService: row.syncWithService === true,
     type,

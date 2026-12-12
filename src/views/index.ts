@@ -3,6 +3,7 @@ import { leaveAccountView, renderAccount } from "./account";
 import { renderReminders } from "./reminders";
 import { renderServices } from "./services";
 import { renderSettings } from "./settings";
+import { renderTires } from "./tires";
 import { renderVehicle } from "./vehicle";
 
 /** A view may return a dispose function (e.g. to unsubscribe from the store). */
@@ -11,6 +12,7 @@ export type ViewRenderer = (container: HTMLElement) => (() => void) | void;
 const views: Record<RouteId, ViewRenderer> = {
   maintenance: renderServices,
   vehicle: renderVehicle,
+  tires: renderTires,
   reminders: renderReminders,
   settings: renderSettings,
   account: renderAccount,

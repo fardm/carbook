@@ -81,6 +81,7 @@ function populatedDataset(): Dataset {
       title: "بیمه بدنه",
       description: "",
       serviceId: null,
+      tireId: null,
       syncWithService: false,
       type: "date_mileage",
       dueDate: "2026-10-01",
@@ -256,6 +257,6 @@ describe("dataset counting / meaningfulness", () => {
 
   it("counts each entity type", () => {
     const counts = countDataset(populatedDataset());
-    expect(counts).toEqual({ vehicles: 1, items: 2, services: 1, reminders: 1 });
+    expect(counts).toEqual({ vehicles: 1, items: 2, services: 1, reminders: 1, tires: 0 });
   });
 });

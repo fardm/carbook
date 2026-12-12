@@ -1,0 +1,55 @@
+/** Central exports for the tire domain. */
+
+export {
+  calculateTire,
+  calculateTireSetSummary,
+  editTire,
+  installTire,
+  validateTireInstallation,
+  resolveRotationAssignments,
+  rotateTires,
+  moveTire,
+  validateReplacement,
+  replaceTires,
+  retireTire,
+  tireHistory,
+  vehicleTireHistory,
+  type EditTireParams,
+  type InstallTireParams,
+  type RotateTiresParams,
+  type ReplaceTiresParams,
+} from "../tire-calculations";
+
+export {
+  ALL_TIRE_POSITIONS,
+  VEHICLE_POSITIONS,
+  DEFAULT_TIRE_LIFESPAN_KM,
+  DEFAULT_TIRE_LIFESPAN_MONTHS,
+  TIRE_POSITION_DISPLAY_NAMES,
+  getTirePositionDisplayName,
+  getCurrentTirePositions,
+  isPositionAvailable,
+  validatePositionAssignments,
+  generateRotationAssignments,
+  calculateTireHealth,
+  monthsBetween,
+  positionChangeLabel,
+} from "../tire-utils";
+
+export type {
+  Tire,
+  TireEvent,
+  TireEventItem,
+  TireHealth,
+  TirePosition,
+  TireStatus,
+  TireEventType,
+  TirePositionAssignment,
+  RotationPattern,
+  NewTireInfo,
+  TireReplacement,
+  TireDisposition,
+  TireCalculation,
+  TireSetSummary,
+  CurrentTirePositions,
+} from "../tire-types";

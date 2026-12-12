@@ -1,0 +1,689 @@
+/**
+ * Tire business logic.
+ *
+ * Every write operation is a pure function over a Dataset DRAFT: it validates
+ * first, then mutates the draft. The service runs it inside store.update(),
+ * which works on a clone — so a thrown validation error rolls the WHOLE
+ * operation back and no partial event/tire write is ever saved.
+ */
+
+import { createId } from "./ids";
+import { todayIso } from "./calendar";
+import type { Dataset, Vehicle } from "./types";
+import type {
+  Tire,
+  TireEvent,
+  TireEventItem,
+  TirePosition,
+  TirePositionAssignment,
+  TireReplacement,
+  TireSetSummary,
+  TireStatus,
+  TireCalculation,
+  RotationPattern,
+} from "./tire-types";
+import {
+  DEFAULT_TIRE_LIFESPAN_KM,
+  DEFAULT_TIRE_LIFESPAN_MONTHS,
+  calculateTireHealth,
+  generateRotationAssignments,
+  getCurrentTirePositions,
+  getTirePositionDisplayName,
+  isPositionAvailable,
+  monthsBetween,
+  validatePositionAssignments,
+} from "./tire-utils";
+
+/* ------------------------------------------------------------------------- */
+/* Calculation                                                               */
+/* ------------------------------------------------------------------------- */
+
+export function calculateTire(
+  tire: Tire,
+  vehicle: Pick<Vehicle, "currentOdometer">,
+  currentDate: string = todayIso(),
+  expectedLifespanKm: number = DEFAULT_TIRE_LIFESPAN_KM,
+): TireCalculation {
+  const health = calculateTireHealth(
+    tire,
+    vehicle.currentOdometer,
+    expectedLifespanKm,
+    currentDate,
+    DEFAULT_TIRE_LIFESPAN_MONTHS,
+  );
+  return {
+    ...health,
+    tire,
+    ageInMonths: monthsBetween(tire.installationDate, currentDate),
+    isSpare: tire.currentPosition === "spare",
+    isOnVehicle: tire.currentPosition !== "spare",
+  };
+}
+
+export function calculateTireSetSummary(
+  dataset: Dataset,
+  vehicleId: string,
+  currentDate: string = todayIso(),
+): TireSetSummary {
+  const vehicle = dataset.vehicles.find((candidate) => candidate.id === vehicleId);
+  const active = dataset.tires.filter(
+    (tire) => tire.vehicleId === vehicleId && tire.status === "active",
+  );
+  const positions = getCurrentTirePositions(dataset.tires, vehicleId);
+  const calculations = active.map((tire) =>
+    calculateTire(tire, { currentOdometer: vehicle?.currentOdometer ?? null }, currentDate),
+  );
+
+  const averageHealth =
+    calculations.length === 0
+      ? 0
+      : Math.round(
+          calculations.reduce((sum, calc) => sum + calc.healthPercentage, 0) /
+            calculations.length,
+        );
+  const worstHealth =
+    calculations.length === 0
+      ? 0
+      : Math.min(...calculations.map((calc) => calc.healthPercentage));
+
+  const lastRotation = dataset.tireEvents
+    .filter((event) => event.vehicleId === vehicleId && event.eventType === "rotation")
+    .sort((a, b) => (a.eventDate < b.eventDate ? 1 : a.eventDate > b.eventDate ? -1 : 0))[0];
+
+  const healthStatus =
+    calculations.length === 0
+      ? "healthy"
+      : calculations.reduce<TireCalculation["healthStatus"]>(
+          (worst, calc) => worseStatus(worst, calc.healthStatus),
+          "healthy",
+        );
+
+  let summary = "لاستیکی ثبت نشده است";
+  if (active.length > 0) {
+    if (healthStatus === "overdue") summary = "نیاز به تعویض فوری";
+    else if (healthStatus === "due") summary = "زمان تعویض نزدیک است";
+    else if (healthStatus === "due_soon") summary = "نیاز به بررسی";
+    else summary = "وضعیت مناسب";
+  }
+
+  return {
+    activeTires: active.length,
+    vehicleTires: active.filter((tire) => tire.currentPosition !== "spare").length,
+    spareTire: positions.spare,
+    averageHealth,
+    worstHealth,
+    healthStatus,
+    lastRotationDate: lastRotation?.eventDate ?? null,
+    summary,
+  };
+}
+
+function worseStatus(
+  a: TireCalculation["healthStatus"],
+  b: TireCalculation["healthStatus"],
+): TireCalculation["healthStatus"] {
+  const rank = { healthy: 0, due_soon: 1, due: 2, overdue: 3 } as const;
+  return rank[b] > rank[a] ? b : a;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Installation                                                              */
+/* ------------------------------------------------------------------------- */
+
+export interface InstallTireParams {
+  vehicleId: string;
+  brand: string;
+  model: string | null;
+  dotCode: string | null;
+  installationDate: string;
+  installationOdometer: number;
+  purchasePrice: number | null;
+  position: TirePosition;
+  notes: string;
+}
+
+export function validateTireInstallation(
+  dataset: Dataset,
+  params: InstallTireParams,
+): string[] {
+  const errors: string[] = [];
+  if (params.brand.trim() === "") errors.push("برند لاستیک الزامی است");
+  if (!Number.isFinite(params.installationOdometer) || params.installationOdometer < 0) {
+    errors.push("کیلومتر نصب معتبر نیست");
+  }
+  if (params.dotCode != null && !/^\d{4}$/.test(params.dotCode)) {
+    errors.push("کد DOT باید چهار رقم باشد");
+  }
+  if (!isPositionAvailable(dataset.tires, params.vehicleId, params.position)) {
+    errors.push(
+      `موقعیت ${getTirePositionDisplayName(params.position)} قبلاً اشغال شده است`,
+    );
+  }
+  return errors;
+}
+
+/** Adds a new tire and its purchase+installation event to the draft. */
+export function installTire(
+  draft: Dataset,
+  params: InstallTireParams,
+): { tire: Tire; event: TireEvent } {
+  const errors = validateTireInstallation(draft, params);
+  if (errors.length > 0) throw new Error(errors.join("؛ "));
+
+  const now = new Date().toISOString();
+  const tire: Tire = {
+    id: createId(),
+    vehicleId: params.vehicleId,
+    brand: params.brand.trim(),
+    model: params.model?.trim() || null,
+    dotCode: params.dotCode?.trim() || null,
+    installationDate: params.installationDate,
+    installationOdometer: params.installationOdometer,
+    purchasePrice: params.purchasePrice,
+    currentPosition: params.position,
+    status: "active",
+    notes: params.notes.trim(),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const event: TireEvent = {
+    id: createId(),
+    vehicleId: params.vehicleId,
+    eventType: "purchase_install",
+    eventDate: params.installationDate,
+    odometerAtEvent: params.installationOdometer,
+    notes:
+      params.notes.trim() ||
+      `نصب لاستیک ${tire.brand}${tire.model ? ` ${tire.model}` : ""}`,
+    totalCost: params.purchasePrice,
+    createdAt: now,
+  };
+
+  draft.tires.push(tire);
+  draft.tireEvents.push(event);
+  draft.tireEventItems.push({
+    id: createId(),
+    tireEventId: event.id,
+    tireId: tire.id,
+    fromPosition: null,
+    toPosition: params.position,
+    newTireId: null,
+    newStatus: null,
+    individualCost: params.purchasePrice,
+    createdAt: now,
+  });
+
+  return { tire, event };
+}
+
+/* ------------------------------------------------------------------------- */
+/* Edit                                                                      */
+/* ------------------------------------------------------------------------- */
+
+/** Fields of a tire a user may correct after installation. */
+export interface EditTireParams {
+  tireId: string;
+  brand: string;
+  model: string | null;
+  dotCode: string | null;
+  installationDate: string;
+  installationOdometer: number;
+  purchasePrice: number | null;
+  notes: string;
+}
+
+/**
+ * Corrects the informational fields of a tire.
+ *
+ * It never writes an event, never moves the tire and never touches its
+ * history items, so position history and the "one event per rotation" rule
+ * stay intact.
+ */
+export function editTire(draft: Dataset, params: EditTireParams): Tire {
+  const tire = draft.tires.find((candidate) => candidate.id === params.tireId);
+  if (!tire) throw new Error("لاستیک یافت نشد");
+
+  const errors: string[] = [];
+  if (params.brand.trim() === "") errors.push("برند لاستیک الزامی است");
+  if (!Number.isFinite(params.installationOdometer) || params.installationOdometer < 0) {
+    errors.push("کیلومتر نصب معتبر نیست");
+  }
+  if (params.installationDate.trim() === "") errors.push("تاریخ نصب الزامی است");
+  if (params.dotCode != null && !/^\d{4}$/.test(params.dotCode)) {
+    errors.push("کد DOT باید چهار رقم باشد");
+  }
+  if (errors.length > 0) throw new Error(errors.join("؛ "));
+
+  tire.brand = params.brand.trim();
+  tire.model = params.model?.trim() || null;
+  tire.dotCode = params.dotCode?.trim() || null;
+  tire.installationDate = params.installationDate;
+  tire.installationOdometer = params.installationOdometer;
+  tire.purchasePrice = params.purchasePrice;
+  tire.notes = params.notes.trim();
+  tire.updatedAt = new Date().toISOString();
+  return tire;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Rotation / move                                                           */
+/* ------------------------------------------------------------------------- */
+
+export interface RotateTiresParams {
+  vehicleId: string;
+  pattern: RotationPattern;
+  /** Required for pattern "manual"; ignored otherwise. */
+  assignments?: TirePositionAssignment[];
+  eventDate: string;
+  odometerAtEvent: number;
+  notes: string;
+}
+
+/** Resolves and validates the assignments of a rotation. */
+export function resolveRotationAssignments(
+  dataset: Dataset,
+  params: RotateTiresParams,
+): TirePositionAssignment[] {
+  const positions = getCurrentTirePositions(dataset.tires, params.vehicleId);
+  const assignments =
+    params.pattern === "manual"
+      ? params.assignments ?? []
+      : generateRotationAssignments(positions, params.pattern);
+
+  if (assignments.length === 0) throw new Error("هیچ لاستیکی برای جابه‌جایی انتخاب نشده است");
+
+  for (const assignment of assignments) {
+    const tire = dataset.tires.find((candidate) => candidate.id === assignment.tireId);
+    if (!tire) throw new Error("لاستیک انتخاب‌شده یافت نشد");
+    if (tire.vehicleId !== params.vehicleId) throw new Error("لاستیک متعلق به این خودرو نیست");
+    if (tire.status !== "active") throw new Error("لاستیک غیرفعال قابل جابه‌جایی نیست");
+    if (tire.currentPosition !== assignment.fromPosition) {
+      throw new Error(`موقعیت فعلی لاستیک ${tire.brand} تغییر کرده است`);
+    }
+  }
+
+  const validation = validatePositionAssignments(
+    dataset.tires,
+    params.vehicleId,
+    assignments,
+  );
+  if (!validation.valid) throw new Error(validation.errors.join("؛ "));
+
+  return assignments;
+}
+
+/** Records one shared rotation event and moves every participating tire. */
+export function rotateTires(
+  draft: Dataset,
+  params: RotateTiresParams,
+): { event: TireEvent; assignments: TirePositionAssignment[] } {
+  const assignments = resolveRotationAssignments(draft, params);
+  const event = writeRotationEvent(
+    draft,
+    params.vehicleId,
+    assignments,
+    params.eventDate,
+    params.odometerAtEvent,
+    params.notes || `چرخش ${assignments.length} لاستیک`,
+  );
+  return { event, assignments };
+}
+
+/** Moves one active tire (recorded as a one-item rotation event). */
+export function moveTire(
+  draft: Dataset,
+  params: {
+    tireId: string;
+    toPosition: TirePosition;
+    eventDate: string;
+    odometerAtEvent: number;
+    notes: string;
+  },
+): { event: TireEvent } {
+  const tire = draft.tires.find((candidate) => candidate.id === params.tireId);
+  if (!tire) throw new Error("لاستیک یافت نشد");
+  if (tire.status !== "active") throw new Error("فقط لاستیک فعال قابل جابه‌جایی است");
+  if (tire.currentPosition === params.toPosition) {
+    throw new Error("لاستیک از قبل در این موقعیت است");
+  }
+
+  const assignments: TirePositionAssignment[] = [
+    {
+      tireId: tire.id,
+      fromPosition: tire.currentPosition,
+      toPosition: params.toPosition,
+    },
+  ];
+  const validation = validatePositionAssignments(draft.tires, tire.vehicleId, assignments);
+  if (!validation.valid) throw new Error(validation.errors.join("؛ "));
+
+  const event = writeRotationEvent(
+    draft,
+    tire.vehicleId,
+    assignments,
+    params.eventDate,
+    params.odometerAtEvent,
+    params.notes ||
+      `جابه‌جایی به ${getTirePositionDisplayName(params.toPosition)}`,
+  );
+  return { event };
+}
+
+function writeRotationEvent(
+  draft: Dataset,
+  vehicleId: string,
+  assignments: TirePositionAssignment[],
+  eventDate: string,
+  odometerAtEvent: number,
+  notes: string,
+): TireEvent {
+  const now = new Date().toISOString();
+  const event: TireEvent = {
+    id: createId(),
+    vehicleId,
+    eventType: "rotation",
+    eventDate,
+    odometerAtEvent,
+    notes,
+    totalCost: null,
+    createdAt: now,
+  };
+
+  draft.tireEvents.push(event);
+  for (const assignment of assignments) {
+    const tire = draft.tires.find((candidate) => candidate.id === assignment.tireId);
+    if (!tire) continue;
+    tire.currentPosition = assignment.toPosition;
+    tire.updatedAt = now;
+    draft.tireEventItems.push({
+      id: createId(),
+      tireEventId: event.id,
+      tireId: tire.id,
+      fromPosition: assignment.fromPosition,
+      toPosition: assignment.toPosition,
+      newTireId: null,
+      newStatus: null,
+      individualCost: null,
+      createdAt: now,
+    });
+  }
+  return event;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Replacement                                                               */
+/* ------------------------------------------------------------------------- */
+
+export interface ReplaceTiresParams {
+  vehicleId: string;
+  replacements: TireReplacement[];
+  eventDate: string;
+  odometerAtEvent: number;
+  totalCost: number | null;
+  notes: string;
+}
+
+/** Validates a 1/2/4-tire replacement before anything is written. */
+export function validateReplacement(
+  dataset: Dataset,
+  params: ReplaceTiresParams,
+): string[] {
+  const errors: string[] = [];
+  const selectedIds = params.replacements.map((entry) => entry.oldTireId);
+
+  if (params.replacements.length === 0) {
+    errors.push("هیچ لاستیکی برای تعویض انتخاب نشده است");
+  }
+
+  const targetPositions: TirePosition[] = [];
+  for (const entry of params.replacements) {
+    const oldTire = dataset.tires.find((tire) => tire.id === entry.oldTireId);
+    if (!oldTire) {
+      errors.push("لاستیک قدیمی یافت نشد");
+      continue;
+    }
+    if (oldTire.vehicleId !== params.vehicleId) {
+      errors.push("لاستیک متعلق به این خودرو نیست");
+      continue;
+    }
+    if (oldTire.status !== "active") {
+      errors.push(`لاستیک ${oldTire.brand} غیرفعال است`);
+      continue;
+    }
+    if (entry.newTire.brand.trim() === "") errors.push("برند لاستیک جدید الزامی است");
+    if (entry.newTire.dotCode != null && !/^\d{4}$/.test(entry.newTire.dotCode)) {
+      errors.push("کد DOT باید چهار رقم باشد");
+    }
+    if (entry.disposition === "keep_as_spare" && oldTire.currentPosition === "spare") {
+      errors.push("لاستیک زاپاس را نمی‌توان دوباره زاپاس کرد");
+    }
+    targetPositions.push(oldTire.currentPosition);
+  }
+
+  // Every new tire takes its OLD tire's position; those must be unique and
+  // must not be occupied by an active tire that is not being replaced.
+  const duplicate = targetPositions.find(
+    (position, index) => targetPositions.indexOf(position) !== index,
+  );
+  if (duplicate) errors.push("دو لاستیک جدید برای یک موقعیت انتخاب شده‌اند");
+
+  for (const position of targetPositions) {
+    if (!isPositionAvailable(dataset.tires, params.vehicleId, position, selectedIds)) {
+      errors.push(`موقعیت ${getTirePositionDisplayName(position)} اشغال شده است`);
+    }
+  }
+
+  // At most one spare: an old tire kept as spare needs a free spare slot.
+  const keepAsSpare = params.replacements.filter(
+    (entry) => entry.disposition === "keep_as_spare",
+  );
+  if (keepAsSpare.length > 1) errors.push("فقط یک لاستیک می‌تواند زاپاس شود");
+  if (keepAsSpare.length === 1) {
+    const spareBusy = dataset.tires.some(
+      (tire) =>
+        tire.vehicleId === params.vehicleId &&
+        tire.status === "active" &&
+        tire.currentPosition === "spare" &&
+        !selectedIds.includes(tire.id) &&
+        tire.id !== keepAsSpare[0].oldTireId,
+    );
+    if (spareBusy) errors.push("موقعیت زاپاس هم‌اکنون اشغال است");
+  }
+
+  return errors;
+}
+
+/**
+ * Replaces 1, 2 or 4 tires in one atomic event. Old tires are sold, scrapped
+ * or moved to the spare slot (identity and history preserved). New tires get
+ * their own identity and a purchase event date/odometer.
+ */
+export function replaceTires(
+  draft: Dataset,
+  params: ReplaceTiresParams,
+): { event: TireEvent; newTires: Tire[]; oldTires: Tire[] } {
+  const errors = validateReplacement(draft, params);
+  if (errors.length > 0) throw new Error(errors.join("؛ "));
+
+  const now = new Date().toISOString();
+  const event: TireEvent = {
+    id: createId(),
+    vehicleId: params.vehicleId,
+    eventType: "replacement",
+    eventDate: params.eventDate,
+    odometerAtEvent: params.odometerAtEvent,
+    notes: params.notes.trim() || `تعویض ${params.replacements.length} لاستیک`,
+    totalCost: params.totalCost,
+    createdAt: now,
+  };
+  draft.tireEvents.push(event);
+
+  const newTires: Tire[] = [];
+  const oldTires: Tire[] = [];
+
+  for (const entry of params.replacements) {
+    const oldTire = draft.tires.find((tire) => tire.id === entry.oldTireId)!;
+    const position = oldTire.currentPosition;
+    oldTires.push(oldTire);
+
+    const newTire: Tire = {
+      id: createId(),
+      vehicleId: params.vehicleId,
+      brand: entry.newTire.brand.trim(),
+      model: entry.newTire.model?.trim() || null,
+      dotCode: entry.newTire.dotCode?.trim() || null,
+      installationDate: params.eventDate,
+      installationOdometer: params.odometerAtEvent,
+      purchasePrice: entry.newTire.purchasePrice,
+      currentPosition: position,
+      status: "active",
+      notes: entry.newTire.notes.trim(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    newTires.push(newTire);
+    draft.tires.push(newTire);
+
+    const newStatus: TireStatus =
+      entry.disposition === "sell" ? "sold" : entry.disposition === "scrap" ? "scrapped" : "active";
+    const toPosition: TirePosition | null =
+      entry.disposition === "keep_as_spare" ? "spare" : null;
+
+    oldTire.status = newStatus;
+    if (toPosition) oldTire.currentPosition = toPosition;
+    oldTire.updatedAt = now;
+
+    draft.tireEventItems.push({
+      id: createId(),
+      tireEventId: event.id,
+      tireId: oldTire.id,
+      fromPosition: position,
+      toPosition,
+      newTireId: newTire.id,
+      newStatus,
+      individualCost: null,
+      createdAt: now,
+    });
+
+    draft.tireEventItems.push({
+      id: createId(),
+      tireEventId: event.id,
+      tireId: newTire.id,
+      fromPosition: null,
+      toPosition: position,
+      newTireId: null,
+      newStatus: null,
+      individualCost: entry.newTire.purchasePrice,
+      createdAt: now,
+    });
+  }
+
+  // A sold/scrapped tire can no longer receive a reminder. Clear the link so
+  // no reminder is left pointing at a tire outside the use cycle.
+  releaseTireReminders(draft, oldTires.filter((tire) => tire.status !== "active"));
+
+  return { event, newTires, oldTires };
+}
+
+/* ------------------------------------------------------------------------- */
+/* Retirement                                                                */
+/* ------------------------------------------------------------------------- */
+
+export function retireTire(
+  draft: Dataset,
+  params: {
+    tireId: string;
+    status: Extract<TireStatus, "sold" | "scrapped">;
+    eventDate: string;
+    odometerAtEvent: number;
+    notes: string;
+  },
+): { event: TireEvent } {
+  const tire = draft.tires.find((candidate) => candidate.id === params.tireId);
+  if (!tire) throw new Error("لاستیک یافت نشد");
+  if (tire.status !== "active") throw new Error("این لاستیک قبلاً از چرخه خارج شده است");
+
+  const now = new Date().toISOString();
+  const event: TireEvent = {
+    id: createId(),
+    vehicleId: tire.vehicleId,
+    eventType: "retire",
+    eventDate: params.eventDate,
+    odometerAtEvent: params.odometerAtEvent,
+    notes:
+      params.notes.trim() ||
+      (params.status === "sold" ? "فروش لاستیک" : "اسقاط لاستیک"),
+    totalCost: null,
+    createdAt: now,
+  };
+  draft.tireEvents.push(event);
+  draft.tireEventItems.push({
+    id: createId(),
+    tireEventId: event.id,
+    tireId: tire.id,
+    fromPosition: tire.currentPosition,
+    toPosition: null,
+    newTireId: null,
+    newStatus: params.status,
+    individualCost: null,
+    createdAt: now,
+  });
+
+  tire.status = params.status;
+  tire.updatedAt = now;
+  releaseTireReminders(draft, [tire]);
+
+  return { event };
+}
+
+/** Disables and detaches reminders linked to tires that left the cycle. */
+function releaseTireReminders(draft: Dataset, tires: Tire[]): void {
+  const ids = new Set(tires.map((tire) => tire.id));
+  for (const reminder of draft.reminders) {
+    if (reminder.tireId != null && ids.has(reminder.tireId)) {
+      reminder.tireId = null;
+      reminder.enabled = false;
+      reminder.updatedAt = new Date().toISOString();
+    }
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* History helpers                                                           */
+/* ------------------------------------------------------------------------- */
+
+/** Events of one tire, newest first, with only that tire's own item. */
+export function tireHistory(dataset: Dataset, tireId: string) {
+  return dataset.tireEventItems
+    .filter((item) => item.tireId === tireId)
+    .map((item) => {
+      const event = dataset.tireEvents.find((candidate) => candidate.id === item.tireEventId);
+      return event ? { event, item } : null;
+    })
+    .filter((entry): entry is { event: TireEvent; item: TireEventItem } => entry !== null)
+    .sort((a, b) =>
+      a.event.eventDate === b.event.eventDate
+        ? a.event.createdAt < b.event.createdAt
+          ? 1
+          : -1
+        : a.event.eventDate < b.event.eventDate
+          ? 1
+          : -1,
+    );
+}
+
+/** Every shared event of the vehicle, newest first — each event ONCE. */
+export function vehicleTireHistory(dataset: Dataset, vehicleId: string): TireEvent[] {
+  return dataset.tireEvents
+    .filter((event) => event.vehicleId === vehicleId)
+    .sort((a, b) =>
+      a.eventDate === b.eventDate
+        ? a.createdAt < b.createdAt
+          ? 1
+          : -1
+        : a.eventDate < b.eventDate
+          ? 1
+          : -1,
+    );
+}

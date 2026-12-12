@@ -72,6 +72,65 @@ create table if not exists public.service_history (
 );
 
 -- ---------------------------------------------------------------------------
+-- tires  (independent tire entities; position is only the current location)
+-- ---------------------------------------------------------------------------
+create table if not exists public.tires (
+  id                    uuid primary key,
+  user_id               uuid not null references auth.users (id) on delete cascade,
+  vehicle_id            uuid not null references public.vehicles (id) on delete cascade,
+  brand                 text not null,
+  model                 text,
+  dot_code              text,
+  installation_date     date not null,
+  installation_odometer numeric not null default 0,
+  purchase_price        numeric,
+  current_position      text not null,
+  status                text not null default 'active',
+  notes                 text not null default '',
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- tire_events  (one row per shared purchase / rotation / replacement / retire)
+-- ---------------------------------------------------------------------------
+create table if not exists public.tire_events (
+  id                 uuid primary key,
+  user_id            uuid not null references auth.users (id) on delete cascade,
+  vehicle_id         uuid not null references public.vehicles (id) on delete cascade,
+  event_type         text not null,
+  event_date         date not null,
+  odometer_at_event  numeric not null default 0,
+  notes              text not null default '',
+  total_cost         numeric,
+  created_at         timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- tire_event_items  (per-tire position/status change inside a shared event)
+-- ---------------------------------------------------------------------------
+create table if not exists public.tire_event_items (
+  id                  uuid primary key,
+  user_id             uuid not null references auth.users (id) on delete cascade,
+  tire_event_id       uuid not null references public.tire_events (id) on delete cascade,
+  tire_id             uuid not null references public.tires (id) on delete cascade,
+  from_position       text,
+  to_position         text,
+  new_tire_id         uuid references public.tires (id) on delete set null,
+  new_status          text,
+  individual_cost     numeric,
+  created_at          timestamptz not null default now()
+);
+
+-- At most one ACTIVE tire per position, and at most one spare per vehicle.
+create unique index if not exists tires_active_position_unique
+  on public.tires (vehicle_id, current_position)
+  where status = 'active' and current_position <> 'spare';
+create unique index if not exists tires_active_spare_unique
+  on public.tires (vehicle_id)
+  where status = 'active' and current_position = 'spare';
+
+-- ---------------------------------------------------------------------------
 -- reminders  (Reminder; notificationOffsets kept as jsonb — a list of at
 -- most one {days}/{km} object per kind, exactly as the app models it)
 -- ---------------------------------------------------------------------------
@@ -82,6 +141,7 @@ create table if not exists public.reminders (
   title                 text not null,
   description           text not null default '',
   service_id            uuid references public.maintenance_items (id) on delete set null,
+  tire_id               uuid references public.tires (id) on delete set null,
   sync_with_service     boolean not null default false,
   type                  text not null default 'date',
   due_date              date,
@@ -96,6 +156,10 @@ create table if not exists public.reminders (
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now()
 );
+
+-- Existing databases: add the optional tire link without migrating data.
+alter table public.reminders
+  add column if not exists tire_id uuid references public.tires (id) on delete set null;
 
 -- ---------------------------------------------------------------------------
 -- app_settings  (Settings — one row per user, keyed by user_id)
@@ -118,7 +182,7 @@ do $$
 declare
   t text;
 begin
-  for t in select * from unnest(array['vehicles', 'maintenance_items', 'service_history', 'reminders', 'app_settings'])
+  for t in select * from unnest(array['vehicles', 'maintenance_items', 'service_history', 'tires', 'tire_events', 'tire_event_items', 'reminders', 'app_settings'])
   loop
     execute format('alter table public.%I enable row level security;', t);
     execute format('alter table public.%I force row level security;', t);
@@ -164,3 +228,9 @@ create index if not exists vehicles_user_id_idx            on public.vehicles (u
 create index if not exists maintenance_items_user_id_idx   on public.maintenance_items (user_id);
 create index if not exists service_history_user_id_idx     on public.service_history (user_id);
 create index if not exists reminders_user_id_idx           on public.reminders (user_id);
+create index if not exists tires_user_id_idx               on public.tires (user_id);
+create index if not exists tires_vehicle_id_idx            on public.tires (vehicle_id);
+create index if not exists tire_events_user_id_idx         on public.tire_events (user_id);
+create index if not exists tire_events_vehicle_id_idx      on public.tire_events (vehicle_id);
+create index if not exists tire_event_items_event_idx      on public.tire_event_items (tire_event_id);
+create index if not exists tire_event_items_tire_idx       on public.tire_event_items (tire_id);

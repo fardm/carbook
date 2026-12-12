@@ -160,6 +160,9 @@ export interface Reminder {
   description: string;
   /** Linked maintenance item; null = standalone reminder. */
   serviceId: string | null;
+  /** Linked tire (optional). Kept when a tire becomes the spare; cleared and
+   * disabled when the tire is sold/scrapped so no reminder is orphaned. */
+  tireId?: string | null;
   /** True when this reminder is SERVICE-SYNCHRONIZED: it was created from
    * the service's detail page and its due date/mileage are resolved live
    * from that service's next-recommended schedule (the service is the
@@ -205,4 +208,9 @@ export interface Dataset {
   /** User reminders (یادآوری‌ها) — added in v10 alongside the existing data. */
   reminders: Reminder[];
   settings: Settings;
+  
+  /** Tire management system — independent tire entities and shared events. */
+  tires: import('./tire-types').Tire[];
+  tireEvents: import('./tire-types').TireEvent[];
+  tireEventItems: import('./tire-types').TireEventItem[];
 }

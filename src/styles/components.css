@@ -379,6 +379,16 @@ textarea.field__input {
   line-height: 1.6;
 }
 
+/* Read-only value inside a form field (e.g. a position changed elsewhere). */
+.field__static {
+  margin: 0;
+  padding: var(--md-space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-small);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
 /* Dependent config fields while their toggle is OFF (advance-notification
  * and repeat groups): always present but visibly inert — reduced opacity,
  * no hover/focus ring, not-allowed cursor. Matches the float-label hover
@@ -3511,5 +3521,488 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   to {
     opacity: 0;
     transform: translateX(-50%) translateY(8px);
+  }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Tires                                                                     */
+/* ------------------------------------------------------------------------- */
+
+.tire-page-actions {
+  flex-wrap: wrap;
+}
+
+.tire-vehicle-field {
+  max-width: 280px;
+}
+
+/* Top-view car schematic. Left/right are the CAR's sides, not the text direction. */
+.tire-car {
+  display: flex;
+  justify-content: center;
+  padding: var(--md-space-3) 0;
+}
+
+.tire-car__body {
+  position: relative;
+  width: min(100%, 420px);
+  aspect-ratio: 3 / 4;
+  background: var(--md-sys-color-surface-container);
+  border: 2px solid var(--md-sys-color-outline-variant);
+  border-radius: 48px 48px 36px 36px;
+}
+
+/* Cabin outline: runs from behind the front wheels to the trunk floor. */
+.tire-car__body::before {
+  content: "";
+  position: absolute;
+  inset: 12% 22% 26%;
+  border-radius: 24px;
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.tire-car__front-label {
+  position: absolute;
+  top: var(--md-space-3);
+  inset-inline: 0;
+  text-align: center;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-typescale-label-small);
+}
+
+.tire-car__slot {
+  position: absolute;
+  width: 42%;
+}
+
+.tire-car__slot--fl {
+  top: 11%;
+  left: -4%;
+}
+
+.tire-car__slot--fr {
+  top: 11%;
+  right: -4%;
+}
+
+.tire-car__slot--rl {
+  top: 42%;
+  left: -4%;
+}
+
+.tire-car__slot--rr {
+  top: 42%;
+  right: -4%;
+}
+
+/* Narrow screens: tighter slot text so five cards fit the schematic. */
+@media (max-width: 520px) {
+  .tire-car__body {
+    border-radius: 32px 32px 24px 24px;
+  }
+
+  .tire-car__slot {
+    width: 44%;
+  }
+
+  .tire-car__trunk {
+    inset-inline: 2%;
+  }
+
+  .tire-slot {
+    padding: var(--md-space-1) var(--md-space-2);
+  }
+
+  .tire-slot__brand {
+    font-size: var(--md-typescale-body-small);
+  }
+}
+
+/* Trunk: the spare sits centered at the rear of the car, never on a side. */
+.tire-car__trunk {
+  position: absolute;
+  inset-inline: 6%;
+  bottom: var(--md-space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--md-space-1);
+}
+
+.tire-car__trunk-label {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-typescale-label-small);
+}
+
+.tire-car__spare {
+  width: 100%;
+  max-width: 220px;
+}
+
+.tire-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--md-space-2);
+  text-align: start;
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 2px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-medium);
+  box-shadow: var(--md-elevation-1);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.tire-slot:hover {
+  border-color: var(--md-sys-color-primary);
+}
+
+.tire-slot--healthy {
+  border-color: var(--md-status-ok);
+}
+
+.tire-slot--due_soon {
+  border-color: var(--md-status-due-soon);
+}
+
+.tire-slot--due {
+  border-color: var(--md-status-due);
+}
+
+.tire-slot--overdue {
+  border-color: var(--md-status-overdue);
+}
+
+.tire-slot--empty {
+  border-style: dashed;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tire-slot__position {
+  font-size: var(--md-typescale-label-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tire-slot__brand {
+  font-weight: 700;
+  font-size: var(--md-typescale-label-large);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.tire-slot__id {
+  font-size: var(--md-typescale-label-small);
+  color: var(--md-sys-color-on-surface-variant);
+  direction: ltr;
+  text-align: start;
+}
+
+.tire-slot__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--md-space-1);
+  font-size: var(--md-typescale-label-small);
+}
+
+.tire-slot__empty {
+  font-weight: 600;
+}
+
+.tire-slot__plus {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.tire-health-bar {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 2px;
+  background: var(--md-sys-color-surface-variant);
+  border-radius: var(--md-shape-full);
+  overflow: hidden;
+}
+
+.tire-health-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--md-status-ok);
+}
+
+.tire-health-bar__fill--due_soon {
+  background: var(--md-status-due-soon);
+}
+
+.tire-health-bar__fill--due {
+  background: var(--md-status-due);
+}
+
+.tire-health-bar__fill--overdue {
+  background: var(--md-status-overdue);
+}
+
+.tire-health-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-3);
+}
+
+.tire-health-card__head {
+  margin-bottom: var(--md-space-1);
+}
+
+.tire-status-grid {
+  margin-top: var(--md-space-3);
+}
+
+/* Closed-by-default accordion on the shared card shell. */
+.tire-accordion {
+  padding: 0;
+  overflow: hidden;
+}
+
+.tire-accordion__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-3);
+  padding: var(--md-space-4) var(--md-space-5);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.tire-accordion__summary::-webkit-details-marker {
+  display: none;
+}
+
+.tire-accordion__summary:hover {
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tire-accordion__summary:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+
+.tire-accordion__summary .card__title {
+  margin: 0;
+}
+
+.tire-accordion__chevron {
+  display: inline-flex;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform 0.2s ease;
+}
+
+.tire-accordion__chevron svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tire-accordion__details[open] .tire-accordion__chevron {
+  transform: rotate(180deg);
+}
+
+.tire-accordion__body {
+  padding: 0 var(--md-space-5) var(--md-space-5);
+  animation: tire-accordion-in 0.2s ease-out;
+}
+
+.tire-accordion__body .tire-history {
+  margin-top: 0;
+}
+
+@keyframes tire-accordion-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 520px) {
+  .tire-accordion__summary {
+    padding: var(--md-space-3) var(--md-space-4);
+  }
+
+  .tire-accordion__body {
+    padding: 0 var(--md-space-4) var(--md-space-4);
+  }
+}
+.tire-history {
+  list-style: none;
+  margin: var(--md-space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-2);
+}
+
+.tire-history__event {
+  padding: var(--md-space-3);
+}
+
+.tire-history__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--md-space-2);
+}
+
+.tire-history__notes {
+  margin: var(--md-space-2) 0 0;
+}
+
+.tire-history__tires {
+  list-style: none;
+  margin: var(--md-space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+  font-size: var(--md-typescale-body-medium);
+}
+
+.tire-event-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--md-space-2);
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: var(--md-typescale-label-small);
+  font-weight: 700;
+}
+
+.tire-event-chip--rotation {
+  background: var(--md-status-upcoming-container);
+  color: var(--md-status-on-upcoming-container);
+}
+
+.tire-event-chip--replacement,
+.tire-event-chip--due {
+  background: var(--md-status-due-container);
+  color: var(--md-status-on-due-container);
+}
+
+.tire-event-chip--retire,
+.tire-event-chip--overdue {
+  background: var(--md-status-overdue-container);
+  color: var(--md-status-on-overdue-container);
+}
+
+.tire-event-chip--due_soon {
+  background: var(--md-status-due-soon-container);
+  color: var(--md-status-on-due-soon-container);
+}
+
+.tire-event-chip--healthy {
+  background: var(--md-status-ok-container);
+  color: var(--md-status-on-ok-container);
+}
+
+.tire-muted {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-typescale-label-medium);
+}
+
+.tire-back-link {
+  margin-bottom: var(--md-space-1);
+}
+
+.tire-patterns {
+  display: grid;
+  gap: var(--md-space-2);
+}
+
+@media (min-width: 560px) {
+  .tire-patterns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tire-pattern {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  padding: var(--md-space-2) var(--md-space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-small);
+  cursor: pointer;
+}
+
+.tire-pattern:has(input:checked) {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.tire-preview {
+  margin: var(--md-space-1) 0 0;
+  padding-inline-start: var(--md-space-4);
+  font-size: var(--md-typescale-body-medium);
+}
+
+.tire-replace-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+}
+
+.tire-replace-row {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  padding: var(--md-space-2);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-small);
+  cursor: pointer;
+}
+
+.tire-replace-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tire-replace-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-2);
+}
+
+/* Three compact mobile actions fit one row; desktop uses the inline header. */
+.tire-fab {
+  gap: var(--md-space-2);
+  flex-wrap: wrap;
+}
+
+.tire-fab .btn {
+  padding-inline: var(--md-space-3);
+}
+
+@media (max-width: 520px) {
+  .tire-fab__label {
+    display: none;
+  }
+
+  .tire-fab .btn {
+    padding-inline: 14px;
   }
 }

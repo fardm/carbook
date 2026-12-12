@@ -8,12 +8,18 @@ import {
   datasetToRecordRows,
   datasetToReminderRows,
   datasetToSettingsRow,
+  datasetToTireEventItemRows,
+  datasetToTireEventRows,
+  datasetToTireRows,
   datasetToVehicleRows,
   rowsToDataset,
   type MaintenanceItemRow,
   type ReminderRow,
   type ServiceRecordRow,
   type SettingsRow,
+  type TireEventItemRow,
+  type TireEventRow,
+  type TireRow,
   type VehicleRow,
 } from "./cloud-dataset";
 
@@ -39,14 +45,18 @@ export class SupabaseRepository implements AsyncRepository {
    * misconfiguration) throws so the caller can decide — silently returning
    * defaults would risk OVERWRITING cloud data with an empty dataset. */
   async load(): Promise<Dataset> {
-    const [vehicles, items, records, reminders, settings] = await Promise.all([
-      this.select<VehicleRow>(CLOUD_TABLES.vehicles),
-      this.select<MaintenanceItemRow>(CLOUD_TABLES.maintenanceItems),
-      this.select<ServiceRecordRow>(CLOUD_TABLES.serviceHistory),
-      this.select<ReminderRow>(CLOUD_TABLES.reminders),
-      this.selectOne<SettingsRow>(CLOUD_TABLES.settings),
-    ]);
-    if (this.isEmptyCloud(vehicles, items, records, reminders, settings)) {
+    const [vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems] =
+      await Promise.all([
+        this.select<VehicleRow>(CLOUD_TABLES.vehicles),
+        this.select<MaintenanceItemRow>(CLOUD_TABLES.maintenanceItems),
+        this.select<ServiceRecordRow>(CLOUD_TABLES.serviceHistory),
+        this.select<ReminderRow>(CLOUD_TABLES.reminders),
+        this.selectOne<SettingsRow>(CLOUD_TABLES.settings),
+        this.select<TireRow>(CLOUD_TABLES.tires),
+        this.select<TireEventRow>(CLOUD_TABLES.tireEvents),
+        this.select<TireEventItemRow>(CLOUD_TABLES.tireEventItems),
+      ]);
+    if (this.isEmptyCloud(vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems)) {
       // Empty account: return the default dataset. Settings will be
       // seeded on the first save. Previously, save(defaultDataset())
       // was called here which would deleteMissing() on every table,
@@ -54,7 +64,16 @@ export class SupabaseRepository implements AsyncRepository {
       // RLS filtering or an expired token.
       return defaultDataset();
     }
-    return rowsToDataset(vehicles, items, records, reminders, settings);
+    return rowsToDataset(
+      vehicles,
+      items,
+      records,
+      reminders,
+      settings,
+      tires,
+      tireEvents,
+      tireEventItems,
+    );
   }
 
   /** Writes the whole dataset. Deletes rows that vanished from the dataset
@@ -66,11 +85,15 @@ export class SupabaseRepository implements AsyncRepository {
     await this.saveRecords(stamp);
     await this.saveReminders(stamp);
     await this.saveSettings(stamp);
+    await this.saveTires(stamp);
   }
 
   /** Deletes ALL of the user's rows (used by account deletion flows and
    * tests). Guarded by RLS like every other operation. */
   async clear(): Promise<void> {
+    await this.deleteFrom(CLOUD_TABLES.tireEventItems);
+    await this.deleteFrom(CLOUD_TABLES.tireEvents);
+    await this.deleteFrom(CLOUD_TABLES.tires);
     await this.deleteFrom(CLOUD_TABLES.serviceHistory);
     await this.deleteFrom(CLOUD_TABLES.maintenanceItems);
     await this.deleteFrom(CLOUD_TABLES.reminders);
@@ -116,6 +139,20 @@ export class SupabaseRepository implements AsyncRepository {
     const rows = datasetToReminderRows(dataset, this.userId);
     if (rows.length > 0) await this.upsert(CLOUD_TABLES.reminders, rows);
     await this.deleteMissing(CLOUD_TABLES.reminders, rows.map((r) => r.id));
+  }
+
+  /** Tire rows are written parent-first (tires → events → items) and deleted
+   * child-first, so foreign keys always resolve during a full-dataset save. */
+  private async saveTires(dataset: Dataset): Promise<void> {
+    const tireRows = datasetToTireRows(dataset, this.userId);
+    const eventRows = datasetToTireEventRows(dataset, this.userId);
+    const itemRows = datasetToTireEventItemRows(dataset, this.userId);
+    if (tireRows.length > 0) await this.upsert(CLOUD_TABLES.tires, tireRows);
+    if (eventRows.length > 0) await this.upsert(CLOUD_TABLES.tireEvents, eventRows);
+    if (itemRows.length > 0) await this.upsert(CLOUD_TABLES.tireEventItems, itemRows);
+    await this.deleteMissing(CLOUD_TABLES.tireEventItems, itemRows.map((r) => r.id));
+    await this.deleteMissing(CLOUD_TABLES.tireEvents, eventRows.map((r) => r.id));
+    await this.deleteMissing(CLOUD_TABLES.tires, tireRows.map((r) => r.id));
   }
 
   private async saveSettings(dataset: Dataset): Promise<void> {
@@ -170,13 +207,19 @@ export class SupabaseRepository implements AsyncRepository {
     records: ServiceRecordRow[],
     reminders: ReminderRow[],
     settings: SettingsRow | null,
+    tires: TireRow[],
+    tireEvents: TireEventRow[],
+    tireEventItems: TireEventItemRow[],
   ): boolean {
     return (
       vehicles.length === 0 &&
       items.length === 0 &&
       records.length === 0 &&
       reminders.length === 0 &&
-      settings == null
+      settings == null &&
+      tires.length === 0 &&
+      tireEvents.length === 0 &&
+      tireEventItems.length === 0
     );
   }
 }

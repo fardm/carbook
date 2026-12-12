@@ -37,6 +37,9 @@ export const CLOUD_TABLES = {
   serviceHistory: "service_history",
   reminders: "reminders",
   settings: "app_settings",
+  tires: "tires",
+  tireEvents: "tire_events",
+  tireEventItems: "tire_event_items",
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -137,6 +140,7 @@ export interface ReminderRow {
   title: string;
   description: string;
   service_id: string | null;
+  tire_id: string | null;
   sync_with_service: boolean;
   type: string;
   due_date: string | null;
@@ -150,6 +154,48 @@ export interface ReminderRow {
   last_completed_mileage: number | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface TireRow {
+  id: string;
+  user_id: string;
+  vehicle_id: string;
+  brand: string;
+  model: string | null;
+  dot_code: string | null;
+  installation_date: string;
+  installation_odometer: number;
+  purchase_price: number | null;
+  current_position: string;
+  status: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TireEventRow {
+  id: string;
+  user_id: string;
+  vehicle_id: string;
+  event_type: string;
+  event_date: string;
+  odometer_at_event: number;
+  notes: string;
+  total_cost: number | null;
+  created_at: string;
+}
+
+export interface TireEventItemRow {
+  id: string;
+  user_id: string;
+  tire_event_id: string;
+  tire_id: string;
+  from_position: string | null;
+  to_position: string | null;
+  new_tire_id: string | null;
+  new_status: string | null;
+  individual_cost: number | null;
+  created_at: string;
 }
 
 export interface SettingsRow {
@@ -227,6 +273,7 @@ export function datasetToReminderRows(dataset: Dataset, userId: string): Reminde
     title: reminder.title,
     description: reminder.description,
     service_id: reminder.serviceId ? toUuid(reminder.serviceId) : null,
+    tire_id: reminder.tireId ? toUuid(reminder.tireId) : null,
     sync_with_service: reminder.syncWithService,
     type: reminder.type,
     due_date: reminder.dueDate,
@@ -240,6 +287,57 @@ export function datasetToReminderRows(dataset: Dataset, userId: string): Reminde
     last_completed_mileage: reminder.lastCompletedMileage,
     created_at: reminder.createdAt,
     updated_at: reminder.updatedAt,
+  }));
+}
+
+export function datasetToTireRows(dataset: Dataset, userId: string): TireRow[] {
+  return dataset.tires.map((tire) => ({
+    id: toUuid(tire.id),
+    user_id: userId,
+    vehicle_id: toUuid(tire.vehicleId),
+    brand: tire.brand,
+    model: tire.model,
+    dot_code: tire.dotCode,
+    installation_date: tire.installationDate,
+    installation_odometer: tire.installationOdometer,
+    purchase_price: tire.purchasePrice,
+    current_position: tire.currentPosition,
+    status: tire.status,
+    notes: tire.notes,
+    created_at: tire.createdAt,
+    updated_at: tire.updatedAt,
+  }));
+}
+
+export function datasetToTireEventRows(dataset: Dataset, userId: string): TireEventRow[] {
+  return dataset.tireEvents.map((event) => ({
+    id: toUuid(event.id),
+    user_id: userId,
+    vehicle_id: toUuid(event.vehicleId),
+    event_type: event.eventType,
+    event_date: event.eventDate,
+    odometer_at_event: event.odometerAtEvent,
+    notes: event.notes,
+    total_cost: event.totalCost,
+    created_at: event.createdAt,
+  }));
+}
+
+export function datasetToTireEventItemRows(
+  dataset: Dataset,
+  userId: string,
+): TireEventItemRow[] {
+  return dataset.tireEventItems.map((item) => ({
+    id: toUuid(item.id),
+    user_id: userId,
+    tire_event_id: toUuid(item.tireEventId),
+    tire_id: toUuid(item.tireId),
+    from_position: item.fromPosition,
+    to_position: item.toPosition,
+    new_tire_id: item.newTireId ? toUuid(item.newTireId) : null,
+    new_status: item.newStatus,
+    individual_cost: item.individualCost,
+    created_at: item.createdAt,
   }));
 }
 
@@ -271,6 +369,9 @@ export function rowsToDataset(
   records: ServiceRecordRow[],
   reminders: ReminderRow[],
   settings: SettingsRow | null,
+  tires: TireRow[] = [],
+  tireEvents: TireEventRow[] = [],
+  tireEventItems: TireEventItemRow[] = [],
 ): Dataset {
   return {
     version: CURRENT_VERSION,
@@ -280,6 +381,54 @@ export function rowsToDataset(
     serviceHistory: records.map(rowToRecord),
     reminders: normalizeReminders(reminders.map(rowToReminder)),
     settings: settings ? rowToSettings(settings) : defaultDataset().settings,
+    tires: tires.map(rowToTire),
+    tireEvents: tireEvents.map(rowToTireEvent),
+    tireEventItems: tireEventItems.map(rowToTireEventItem),
+  };
+}
+
+function rowToTire(row: TireRow): Dataset["tires"][number] {
+  return {
+    id: row.id.toLowerCase(),
+    vehicleId: row.vehicle_id.toLowerCase(),
+    brand: row.brand,
+    model: row.model ?? null,
+    dotCode: row.dot_code ?? null,
+    installationDate: row.installation_date,
+    installationOdometer: Number(row.installation_odometer),
+    purchasePrice: row.purchase_price != null ? Number(row.purchase_price) : null,
+    currentPosition: (row.current_position as Dataset["tires"][number]["currentPosition"]) ?? "spare",
+    status: (row.status as Dataset["tires"][number]["status"]) ?? "active",
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function rowToTireEvent(row: TireEventRow): Dataset["tireEvents"][number] {
+  return {
+    id: row.id.toLowerCase(),
+    vehicleId: row.vehicle_id.toLowerCase(),
+    eventType: (row.event_type as Dataset["tireEvents"][number]["eventType"]) ?? "rotation",
+    eventDate: row.event_date,
+    odometerAtEvent: Number(row.odometer_at_event),
+    notes: row.notes,
+    totalCost: row.total_cost != null ? Number(row.total_cost) : null,
+    createdAt: row.created_at,
+  };
+}
+
+function rowToTireEventItem(row: TireEventItemRow): Dataset["tireEventItems"][number] {
+  return {
+    id: row.id.toLowerCase(),
+    tireEventId: row.tire_event_id.toLowerCase(),
+    tireId: row.tire_id.toLowerCase(),
+    fromPosition: (row.from_position as Dataset["tireEventItems"][number]["fromPosition"]) ?? null,
+    toPosition: (row.to_position as Dataset["tireEventItems"][number]["toPosition"]) ?? null,
+    newTireId: row.new_tire_id ? row.new_tire_id.toLowerCase() : null,
+    newStatus: (row.new_status as Dataset["tireEventItems"][number]["newStatus"]) ?? null,
+    individualCost: row.individual_cost != null ? Number(row.individual_cost) : null,
+    createdAt: row.created_at,
   };
 }
 
@@ -345,6 +494,7 @@ function rowToReminder(row: ReminderRow): Reminder {
     title: row.title,
     description: row.description,
     serviceId: row.service_id ? row.service_id.toLowerCase() : null,
+    tireId: row.tire_id ? row.tire_id.toLowerCase() : null,
     syncWithService: row.sync_with_service,
     type: (row.type as Reminder["type"]) ?? "date",
     dueDate: row.due_date ?? null,
@@ -390,6 +540,7 @@ export interface DatasetCounts {
   items: number;
   services: number;
   reminders: number;
+  tires: number;
 }
 
 export function countDataset(dataset: Dataset): DatasetCounts {
@@ -398,6 +549,7 @@ export function countDataset(dataset: Dataset): DatasetCounts {
     items: dataset.maintenanceItems.length,
     services: dataset.serviceHistory.length,
     reminders: dataset.reminders.length,
+    tires: dataset.tires.length,
   };
 }
 
@@ -407,6 +559,7 @@ export function hasMeaningfulData(dataset: Dataset): boolean {
     dataset.vehicles.length > 0 ||
     dataset.maintenanceItems.length > 0 ||
     dataset.serviceHistory.length > 0 ||
-    dataset.reminders.length > 0
+    dataset.reminders.length > 0 ||
+    dataset.tires.length > 0
   );
 }

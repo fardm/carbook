@@ -4,8 +4,10 @@ import type { Dataset, Settings } from "./types";
  * v11: repeat gains "weekly" + per-reminder repeatWeekday; notification
  * offsets become at most one per kind (normalized defensively on load).
  * v12: reminders gain syncWithService (service-synchronized reminders);
- * existing rows default to false — they stay manual, values untouched. */
-export const CURRENT_VERSION = 12;
+ * existing rows default to false — they stay manual, values untouched.
+ * v13: independent tire entities (tires/tireEvents/tireEventItems) and the
+ * optional reminder.tireId link. No migration is maintained. */
+export const CURRENT_VERSION = 13;
 
 export function defaultSettings(): Settings {
   return {
@@ -33,5 +35,8 @@ export function defaultDataset(): Dataset {
     serviceHistory: [],
     reminders: [],
     settings: defaultSettings(),
+    tires: [],
+    tireEvents: [],
+    tireEventItems: [],
   };
 }

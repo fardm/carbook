@@ -391,7 +391,113 @@ function normalize(raw: Record<string, unknown>): Dataset {
     ),
     reminders: normalizeReminders(raw.reminders),
     settings: normalizeSettings(raw.settings, fallback.settings),
+    tires: normalizeTires(raw.tires),
+    tireEvents: normalizeTireEvents(raw.tireEvents),
+    tireEventItems: normalizeTireEventItems(raw.tireEventItems),
   };
+}
+
+/** Defensive repair of independently stored tires. */
+function normalizeTires(rows: unknown): Dataset["tires"] {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  const out: Dataset["tires"] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    let id = typeof row.id === "string" && row.id !== "" ? row.id : createId();
+    if (seen.has(id)) id = createId();
+    seen.add(id);
+    if (typeof row.vehicleId !== "string" || row.vehicleId === "") continue;
+    const position = ["front_left", "front_right", "rear_left", "rear_right", "spare"].includes(
+      row.currentPosition as string,
+    )
+      ? (row.currentPosition as Dataset["tires"][number]["currentPosition"])
+      : "spare";
+    const status = ["active", "sold", "scrapped"].includes(row.status as string)
+      ? (row.status as Dataset["tires"][number]["status"])
+      : "active";
+    out.push({
+      id,
+      vehicleId: row.vehicleId,
+      brand: typeof row.brand === "string" ? row.brand : "",
+      model: typeof row.model === "string" ? row.model : null,
+      dotCode: typeof row.dotCode === "string" ? row.dotCode : null,
+      installationDate:
+        typeof row.installationDate === "string" ? row.installationDate : "",
+      installationOdometer:
+        typeof row.installationOdometer === "number" && Number.isFinite(row.installationOdometer)
+          ? row.installationOdometer
+          : 0,
+      purchasePrice:
+        typeof row.purchasePrice === "number" && Number.isFinite(row.purchasePrice)
+          ? row.purchasePrice
+          : null,
+      currentPosition: position,
+      status,
+      notes: typeof row.notes === "string" ? row.notes : "",
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+      updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+function normalizeTireEvents(rows: unknown): Dataset["tireEvents"] {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  const out: Dataset["tireEvents"] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    const id = typeof row.id === "string" && row.id !== "" ? row.id : createId();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (typeof row.vehicleId !== "string" || row.vehicleId === "") continue;
+    const eventType = ["purchase_install", "rotation", "replacement", "retire"].includes(
+      row.eventType as string,
+    )
+      ? (row.eventType as Dataset["tireEvents"][number]["eventType"])
+      : "rotation";
+    out.push({
+      id,
+      vehicleId: row.vehicleId,
+      eventType,
+      eventDate: typeof row.eventDate === "string" ? row.eventDate : "",
+      odometerAtEvent:
+        typeof row.odometerAtEvent === "number" && Number.isFinite(row.odometerAtEvent)
+          ? row.odometerAtEvent
+          : 0,
+      notes: typeof row.notes === "string" ? row.notes : "",
+      totalCost:
+        typeof row.totalCost === "number" && Number.isFinite(row.totalCost) ? row.totalCost : null,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+function normalizeTireEventItems(rows: unknown): Dataset["tireEventItems"] {
+  if (!Array.isArray(rows)) return [];
+  const out: Dataset["tireEventItems"] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    if (typeof row.tireEventId !== "string" || row.tireEventId === "") continue;
+    if (typeof row.tireId !== "string" || row.tireId === "") continue;
+    out.push({
+      id: typeof row.id === "string" && row.id !== "" ? row.id : createId(),
+      tireEventId: row.tireEventId,
+      tireId: row.tireId,
+      fromPosition: (row.fromPosition as Dataset["tireEventItems"][number]["fromPosition"]) ?? null,
+      toPosition: (row.toPosition as Dataset["tireEventItems"][number]["toPosition"]) ?? null,
+      newTireId: typeof row.newTireId === "string" ? row.newTireId : null,
+      newStatus: (row.newStatus as Dataset["tireEventItems"][number]["newStatus"]) ?? null,
+      individualCost:
+        typeof row.individualCost === "number" && Number.isFinite(row.individualCost)
+          ? row.individualCost
+          : null,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+    });
+  }
+  return out;
 }
 
 /**

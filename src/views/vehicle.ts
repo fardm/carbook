@@ -407,6 +407,15 @@ function deleteVehicle(vehicleId: string): void {
     draft.vehicles = draft.vehicles.filter((v) => v.id !== vehicleId);
     draft.maintenanceItems = draft.maintenanceItems.filter((item) => item.vehicleId !== vehicleId);
     draft.serviceHistory = draft.serviceHistory.filter((record) => record.vehicleId !== vehicleId);
+    draft.reminders = draft.reminders.filter((reminder) => reminder.vehicleId !== vehicleId);
+    // Tire data is vehicle-scoped too: remove the tires, their shared events
+    // and the per-tire event rows in the same cascade.
+    draft.tires = draft.tires.filter((tire) => tire.vehicleId !== vehicleId);
+    const eventIds = new Set(
+      draft.tireEvents.filter((event) => event.vehicleId === vehicleId).map((event) => event.id),
+    );
+    draft.tireEvents = draft.tireEvents.filter((event) => event.vehicleId !== vehicleId);
+    draft.tireEventItems = draft.tireEventItems.filter((item) => !eventIds.has(item.tireEventId));
     if (draft.settings.defaultVehicleId === vehicleId) {
       draft.settings.defaultVehicleId = null;
     }

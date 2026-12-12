@@ -19,8 +19,15 @@
 
 /** Matches `#/maintenance/<id>` (single path segment after the view). */
 const MAINTENANCE_DETAIL_RE = /^\/maintenance\/([^/]+)$/;
+const TIRE_DETAIL_RE = /^\/tires\/([^/]+)$/;
 
-export type RouteId = "maintenance" | "vehicle" | "reminders" | "settings" | "account";
+export type RouteId =
+  | "maintenance"
+  | "vehicle"
+  | "tires"
+  | "reminders"
+  | "settings"
+  | "account";
 
 export interface RouteDef {
   id: RouteId;
@@ -39,6 +46,7 @@ export interface RouteDef {
 export const routes: readonly RouteDef[] = [
   { id: "vehicle", hash: "/vehicle", icon: "car-front" },
   { id: "maintenance", hash: "/maintenance", icon: "wrench" },
+  { id: "tires", hash: "/tires", icon: "tire" },
   { id: "reminders", hash: "/reminders", icon: "bell" },
   { id: "settings", hash: "/settings", icon: "settings" },
   { id: "account", hash: "/account", icon: "circle-user-round" },
@@ -68,7 +76,19 @@ export function parseHash(hash: string): RouteId {
   if (match) return match.id;
   // Detail sub-hash of a view: same route (nav stays highlighted).
   if (MAINTENANCE_DETAIL_RE.test(path)) return "maintenance";
+  if (TIRE_DETAIL_RE.test(path)) return "tires";
   return DEFAULT_ROUTE;
+}
+
+/** The tire id from `#/tires/<id>`; null for every other hash. */
+export function tireIdFromHash(hash: string): string | null {
+  const match = TIRE_DETAIL_RE.exec(pathOf(hash));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+/** Detail hash for one tire: `#/tires/<id>`. */
+export function tireDetailHash(tireId: string): string {
+  return `#/tires/${encodeURIComponent(tireId)}`;
 }
 
 /**
