@@ -5,6 +5,7 @@ export {
   calculateTireSetSummary,
   editTire,
   installTire,
+  installTirePair,
   normalizeLifespan,
   nextTireId,
   validateTireInstallation,
@@ -20,6 +21,7 @@ export {
   vehicleTireHistory,
   type EditTireParams,
   type InstallTireParams,
+  type InstallTirePairParams,
   type RotateTiresParams,
   type ReplaceTiresParams,
 } from "../tire-calculations";

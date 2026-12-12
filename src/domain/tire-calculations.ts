@@ -280,6 +280,161 @@ export function installTire(
 }
 
 /* ------------------------------------------------------------------------- */
+/* Paired installation (one axle)                                            */
+/* ------------------------------------------------------------------------- */
+
+export interface InstallTirePairParams {
+  vehicleId: string;
+  brand: string;
+  model: string | null;
+  dotCode: string | null;
+  installationDate: string;
+  installationOdometer: number;
+  /** Total price paid for BOTH tires; each tire gets half of it. */
+  totalPrice: number | null;
+  expectedLifespanKm?: number | null;
+  condition?: TireCondition;
+  previousKilometers?: number | null;
+  /** The two positions of one axle, e.g. front_left + front_right. */
+  positions: TirePosition[];
+  notes: string;
+}
+
+/**
+ * Records two identical tires of one axle in ONE atomic event.
+ *
+ * Both tires are separate rows with their own id, position, status, price and
+ * history; the purchase event is shared and appears once in the set history.
+ * If a position already holds an active tire, that tire leaves the cycle in
+ * the same event (facts and history kept), exactly like a replacement.
+ */
+export function installTirePair(
+  draft: Dataset,
+  params: InstallTirePairParams,
+): { tires: Tire[]; event: TireEvent; replaced: Tire[] } {
+  const errors: string[] = [];
+  if (params.brand.trim() === "") errors.push("برند لاستیک الزامی است");
+  if (!Number.isFinite(params.installationOdometer) || params.installationOdometer < 0) {
+    errors.push("کیلومتر نصب معتبر نیست");
+  }
+  if (params.dotCode != null && !/^\d{4}$/.test(params.dotCode)) {
+    errors.push("کد DOT باید چهار رقم باشد");
+  }
+  if (
+    params.expectedLifespanKm != null &&
+    (!Number.isFinite(params.expectedLifespanKm) || params.expectedLifespanKm <= 0)
+  ) {
+    errors.push("کارکرد تخمینی باید عددی مثبت باشد");
+  }
+  if (
+    params.totalPrice != null &&
+    (!Number.isFinite(params.totalPrice) || params.totalPrice < 0)
+  ) {
+    errors.push("قیمت کل خرید معتبر نیست");
+  }
+  const condition = normalizeCondition(params.condition);
+  errors.push(...conditionErrors(condition, params.previousKilometers));
+  if (params.positions.length !== 2) {
+    errors.push("ثبت جفتی به دو موقعیت نیاز دارد");
+  }
+  if (params.positions[0] === params.positions[1]) {
+    errors.push("دو لاستیک باید در دو موقعیت جداگانه نصب شوند");
+  }
+  if (errors.length > 0) throw new Error(errors.join("؛ "));
+
+  const now = new Date().toISOString();
+  const perTirePrice =
+    params.totalPrice != null ? Math.round(params.totalPrice / 2) : null;
+  const previousKilometers = normalizePreviousKilometers(
+    condition,
+    params.previousKilometers,
+  );
+  const brand = params.brand.trim();
+  const model = params.model?.trim() || null;
+  const event: TireEvent = {
+    id: createId(),
+    vehicleId: params.vehicleId,
+    eventType: "purchase_install",
+    eventDate: params.installationDate,
+    odometerAtEvent: params.installationOdometer,
+    notes:
+      params.notes.trim() ||
+      `نصب جفتی لاستیک ${brand}${model ? ` ${model}` : ""}`,
+    totalCost: params.totalPrice,
+    createdAt: now,
+  };
+  draft.tireEvents.push(event);
+
+  const tires: Tire[] = [];
+  for (const position of params.positions) {
+    const tire: Tire = {
+      id: nextTireId(draft),
+      vehicleId: params.vehicleId,
+      brand,
+      model,
+      dotCode: params.dotCode?.trim() || null,
+      installationDate: params.installationDate,
+      installationOdometer: params.installationOdometer,
+      purchasePrice: perTirePrice,
+      expectedLifespanKm: normalizeLifespan(params.expectedLifespanKm),
+      condition,
+      previousKilometers,
+      currentPosition: position,
+      status: "active",
+      notes: params.notes.trim(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    draft.tires.push(tire);
+    tires.push(tire);
+    draft.tireEventItems.push({
+      id: createId(),
+      tireEventId: event.id,
+      tireId: tire.id,
+      fromPosition: null,
+      toPosition: position,
+      newTireId: null,
+      newStatus: null,
+      individualCost: perTirePrice,
+      createdAt: now,
+    });
+  }
+
+  const replaced: Tire[] = [];
+
+  // Occupied positions: the old tire leaves the cycle in the same event.
+  for (const oldTire of draft.tires.filter(
+    (candidate) =>
+      candidate.vehicleId === params.vehicleId &&
+      candidate.status === "active" &&
+      !tires.includes(candidate) &&
+      params.positions.includes(candidate.currentPosition),
+  )) {
+    const newTire = tires.find(
+      (tire) => tire.currentPosition === oldTire.currentPosition,
+    )!;
+    const fromPosition = oldTire.currentPosition;
+    oldTire.status = "inactive";
+    oldTire.updatedAt = now;
+    replaced.push(oldTire);
+    draft.tireEventItems.push({
+      id: createId(),
+      tireEventId: event.id,
+      tireId: oldTire.id,
+      fromPosition,
+      toPosition: null,
+      newTireId: newTire.id,
+      newStatus: "inactive",
+      individualCost: null,
+      createdAt: now,
+    });
+  }
+  releaseTireReminders(draft, replaced);
+
+  return { tires, event, replaced };
+}
+
+/* ------------------------------------------------------------------------- */
 /* Edit                                                                      */
 /* ------------------------------------------------------------------------- */
 

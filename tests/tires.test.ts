@@ -5,6 +5,7 @@ import {
   calculateTire,
   deactivateTire,
   installTire,
+  installTirePair,
   moveTire,
   reactivateTire,
   replaceTires,
@@ -380,6 +381,125 @@ describe("deactivation and reactivation", () => {
     expect(data.tires.filter((tire) => tire.currentPosition === "spare")).toHaveLength(1);
     expect(() => install(data, "spare", "S2")).toThrow();
     expect(data.tires.find((tire) => tire.id === fr)?.status).toBe("active");
+  });
+});
+
+describe("paired installation", () => {
+  function pairInstall(data: Dataset, overrides: Record<string, unknown> = {}) {
+    return installTirePair(data, {
+      vehicleId: VEHICLE_ID,
+      brand: "Michelin",
+      model: "Pilot Sport",
+      dotCode: "3224",
+      installationDate: "2026-02-01",
+      installationOdometer: 20_000,
+      totalPrice: 12_000_000,
+      expectedLifespanKm: 60_000,
+      condition: "new",
+      previousKilometers: null,
+      positions: ["front_left", "front_right"],
+      notes: "",
+      ...overrides,
+    } as Parameters<typeof installTirePair>[1]);
+  }
+
+  it("creates two separate tires with one shared purchase event", () => {
+    const data = dataset(20_000);
+    const result = pairInstall(data);
+
+    expect(result.tires).toHaveLength(2);
+    expect(data.tires).toHaveLength(2);
+    expect(result.tires[0].id).not.toBe(result.tires[1].id);
+    expect(new Set(data.tires.map((tire) => tire.id)).size).toBe(2);
+
+    const positions = getCurrentTirePositions(data.tires, VEHICLE_ID);
+    expect(positions.front_left?.id).toBe(result.tires[0].id);
+    expect(positions.front_right?.id).toBe(result.tires[1].id);
+
+    // Same facts, separate rows.
+    for (const tire of result.tires) {
+      expect(tire.brand).toBe("Michelin");
+      expect(tire.status).toBe("active");
+      expect(tire.purchasePrice).toBe(6_000_000);
+      expect(tire.installationDate).toBe("2026-02-01");
+    }
+
+    // One event, exactly once in the set history, with two tire items.
+    expect(data.tireEvents).toHaveLength(1);
+    expect(data.tireEvents[0].eventType).toBe("purchase_install");
+    expect(data.tireEvents[0].totalCost).toBe(12_000_000);
+    expect(vehicleTireHistory(data, VEHICLE_ID)).toHaveLength(1);
+    const items = data.tireEventItems.filter(
+      (item) => item.tireEventId === data.tireEvents[0].id,
+    );
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.individualCost)).toEqual([6_000_000, 6_000_000]);
+
+    // Each tire owns the shared event in its own history.
+    expect(tireHistory(data, result.tires[0].id)).toHaveLength(1);
+    expect(tireHistory(data, result.tires[1].id)).toHaveLength(1);
+  });
+
+  it("replaces the active tires of the axle in the same atomic event", () => {
+    const data = dataset(20_000);
+    installFour(data);
+    const before = data.tireEvents.length;
+    const oldIds = data.tires.map((tire) => tire.id);
+
+    const result = pairInstall(data);
+
+    expect(data.tireEvents).toHaveLength(before + 1);
+    expect(result.replaced).toHaveLength(2);
+    for (const oldId of oldIds.slice(0, 2)) {
+      const tire = data.tires.find((candidate) => candidate.id === oldId)!;
+      expect(tire.status).toBe("inactive");
+      expect(tireHistory(data, oldId)).toHaveLength(2);
+    }
+
+    const positions = getCurrentTirePositions(data.tires, VEHICLE_ID);
+    expect(positions.front_left?.brand).toBe("Michelin");
+    expect(positions.front_right?.brand).toBe("Michelin");
+  });
+
+  it("writes nothing when the paired install is invalid", () => {
+    const data = dataset(20_000);
+    expect(() => pairInstall(data, { brand: "  " })).toThrow();
+    expect(() => pairInstall(data, { positions: ["front_left"] })).toThrow();
+    expect(() =>
+      pairInstall(data, { positions: ["front_left", "front_left"] }),
+    ).toThrow();
+    expect(data.tires).toHaveLength(0);
+    expect(data.tireEvents).toHaveLength(0);
+    expect(data.tireEventItems).toHaveLength(0);
+  });
+
+  it("leaves both tires fully manageable afterwards", () => {
+    const data = dataset(20_000);
+    const result = pairInstall(data);
+
+    rotateTires(data, {
+      vehicleId: VEHICLE_ID,
+      pattern: "front_to_rear",
+      eventDate: "2026-06-01",
+      odometerAtEvent: 25_000,
+      notes: "",
+    });
+    const positions = getCurrentTirePositions(data.tires, VEHICLE_ID);
+    expect(positions.rear_left?.id).toBe(result.tires[0].id);
+
+    const calc = calculateTire(result.tires[0], { currentOdometer: 50_000 });
+    expect(calc.kilometersUsed).toBe(30_000);
+    expect(calc.estimatedRemainingKm).toBe(30_000);
+
+    deactivateTire(data, {
+      tireId: result.tires[0].id,
+      eventDate: "2026-07-01",
+      odometerAtEvent: 30_000,
+      notes: "",
+    });
+    expect(data.tires.find((tire) => tire.id === result.tires[0].id)?.status).toBe(
+      "inactive",
+    );
   });
 });
 

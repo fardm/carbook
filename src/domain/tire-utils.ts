@@ -42,6 +42,14 @@ export const TIRE_POSITION_DISPLAY_NAMES: Record<TirePosition, string> = {
   spare: "زاپاس",
 };
 
+/** The two positions of one axle, in order: left then right. */
+export type TireAxle = "front" | "rear";
+
+export const AXLE_POSITIONS: Record<TireAxle, readonly [TirePosition, TirePosition]> = {
+  front: ["front_left", "front_right"],
+  rear: ["rear_left", "rear_right"],
+};
+
 export function getTirePositionDisplayName(position: TirePosition): string {
   return TIRE_POSITION_DISPLAY_NAMES[position];
 }

@@ -12,14 +12,17 @@ import type {
 } from "../domain/tire-types";
 import {
   ALL_TIRE_POSITIONS,
+  AXLE_POSITIONS,
   DEFAULT_TIRE_LIFESPAN_KM,
   getTirePositionDisplayName,
   positionChangeLabel,
+  type TireAxle,
 } from "../domain/tire-utils";
 import { t, type MessageKey } from "../i18n";
 import type { Reminder } from "../domain/types";
 import {
   createTire,
+  createTirePair,
   deactivateVehicleTire,
   getEventTires,
   getInactiveTiresForVehicle,
@@ -70,6 +73,10 @@ interface TiresViewState {
   rotatePattern: RotationPattern;
   replaceSelection: string[];
   reminderNotice: string;
+  /** Install form mode: one tire or two identical tires of one axle. */
+  installMode: "single" | "pair";
+  /** Axle chosen in the paired install form. */
+  pairAxle: TireAxle;
   /** Vehicle picker popover is open (same pattern as the services page). */
   vehicleMenuOpen: boolean;
 }
@@ -82,6 +89,8 @@ const state: TiresViewState = {
   rotatePattern: "front_to_rear",
   replaceSelection: [],
   reminderNotice: "",
+  installMode: "single",
+  pairAxle: "front",
   vehicleMenuOpen: false,
 };
 
@@ -115,6 +124,8 @@ export function renderTires(container: HTMLElement): () => void {
   state.error = "";
   state.reminderNotice = "";
   state.vehicleMenuOpen = false;
+  state.installMode = "single";
+  state.pairAxle = "front";
   const draw = (): void => {
     container.innerHTML = tiresViewHtml();
     bind(container);
@@ -235,6 +246,12 @@ function tiresListHtml(): string {
     <div class="page-header">
       <h1 class="view-title">${t("tires.title")}</h1>
     </div>
+
+    ${
+      state.reminderNotice
+        ? `<div class="box box--success" role="status">${escHtml(state.reminderNotice)}</div>`
+        : ""
+    }
 
     <div class="services-toolbar-row">
       <div class="services-toolbar tire-toolbar">
@@ -747,43 +764,119 @@ function formValue(name: string, fallback = ""): string {
   return state.formValues[name] ?? fallback;
 }
 
+/** The active tire in one position of the vehicle, or null. */
+function activeTireAt(
+  dataset: ReturnType<typeof store.get>,
+  vehicleId: string | null,
+  position: TirePosition,
+): Tire | null {
+  if (!vehicleId) return null;
+  return (
+    dataset.tires.find(
+      (tire) =>
+        tire.vehicleId === vehicleId &&
+        tire.status === "active" &&
+        tire.currentPosition === position,
+    ) ?? null
+  );
+}
+
+/** Segmented choice between ثبت تکی and ثبت جفتی inside one form. */
+function installModeHtml(pairMode: boolean): string {
+  const option = (value: "single" | "pair", labelKey: MessageKey): string => `
+    <label class="tire-pattern">
+      <input type="radio" name="installMode" value="${value}" ${
+        (value === "pair") === pairMode ? "checked" : ""
+      } />
+      <span>${t(labelKey)}</span>
+    </label>`;
+  return `
+    <div class="field">
+      <span class="field__label">${t("tires.installMode")}</span>
+      <div class="tire-patterns">
+        ${option("single", "tires.installModeSingle")}
+        ${option("pair", "tires.installModePair")}
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Paired mode: pick the axle, then show the two target positions with the
+ * tire that is already there. Occupied positions need an explicit confirm;
+ * the old tires then leave the cycle like a replacement.
+ */
+function pairAxleHtml(
+  dataset: ReturnType<typeof store.get>,
+  vehicleId: string | null,
+): string {
+  const axle = state.pairAxle;
+  const occupants = AXLE_POSITIONS[axle].map((position) => ({
+    position,
+    tire: activeTireAt(dataset, vehicleId, position),
+  }));
+  const occupied = occupants.filter((entry) => entry.tire != null);
+  return `
+    <div class="field">
+      <label class="field__label" for="tire-pair-axle">${t("tires.pairAxle")}</label>
+      <select class="field__input js-pair-axle" id="tire-pair-axle" name="axle">
+        <option value="front" ${axle === "front" ? "selected" : ""}>${t("tires.axleFront")}</option>
+        <option value="rear" ${axle === "rear" ? "selected" : ""}>${t("tires.axleRear")}</option>
+      </select>
+    </div>
+    <div class="field tire-pair-preview">
+      <span class="field__label">${t("tires.pairPositions")}</span>
+      <ul class="tire-preview">
+        ${occupants
+          .map((entry) => {
+            const current = entry.tire
+              ? `${escHtml(entry.tire.brand)}${
+                  entry.tire.model ? ` ${escHtml(entry.tire.model)}` : ""
+                } — ${t("tires.pairReplaceCurrent")}`
+              : t("tires.emptyPosition");
+            return `<li><strong>${getTirePositionDisplayName(
+              entry.position,
+            )}</strong>: ${current}</li>`;
+          })
+          .join("")}
+      </ul>
+      <p class="field__hint">${t("tires.pairCountHint")}</p>
+      ${
+        occupied.length > 0
+          ? `<div class="box box--warn"><span data-icon="triangle-alert"></span>
+               <span>${t("tires.pairReplaceWarning")}</span></div>
+             <label class="tire-replace-row">
+               <input type="checkbox" class="js-pair-confirm" name="confirmReplace" />
+               <span class="tire-replace-row__main">${t("tires.pairConfirmReplace")}</span>
+             </label>`
+          : ""
+      }
+    </div>
+  `;
+}
+
 function installModalHtml(): string {
   const dataset = store.get();
   const vehicleId = resolveVehicleId();
   const vehicle = dataset.vehicles.find((v) => v.id === vehicleId);
   const position =
     state.modal?.kind === "install" ? state.modal.position : "front_left";
-  const freePositions = ALL_TIRE_POSITIONS.filter((pos) => {
-    const occupied = dataset.tires.some(
-      (tire) =>
-        tire.status === "active" &&
-        tire.vehicleId === vehicleId &&
-        tire.currentPosition === pos,
-    );
-    return !occupied;
-  });
-  if (freePositions.length === 0) {
-    return `
-      <div class="modal" role="dialog" aria-modal="true">
-        <div class="form">
-          <div class="form__title">${t("tires.installTitle")}</div>
-          <div class="box box--danger"><span data-icon="triangle-alert"></span><span>${t(
-            "tires.errorGeneric",
-          )}</span></div>
-          <div class="form__actions">
-            <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
+  const pairMode = state.installMode === "pair";
+  const freePositions = ALL_TIRE_POSITIONS.filter(
+    (pos) => activeTireAt(dataset, vehicleId, pos) == null,
+  );
+  // Single mode needs one free position. Paired mode can replace the tires of
+  // the chosen axle, so it always stays available — the mode selector stays
+  // visible either way.
+  const singleBlocked = !pairMode && freePositions.length === 0;
   const selected = freePositions.includes(position) ? position : freePositions[0];
   return `
-    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.installTitle")}">
+    <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.installTitle")}">
       <form id="tire-install-form" class="form" novalidate>
         <div class="form__title">${t("tires.installTitle")}</div>
         <p class="tire-muted">${t("tires.installHint")}</p>
         ${errorHtml()}
+        ${installModeHtml(pairMode)}
         <div class="form__grid">
           <div class="field">
             <label class="field__label" for="tire-brand">${t("tires.brand")}</label>
@@ -818,17 +911,26 @@ function installModalHtml(): string {
               inputmode="numeric" min="0" step="1" value="${escHtml(formValue("previousKilometers"))}" />
             <p class="field__hint">${t("tires.previousKmHint")}</p>
           </div>
-          <div class="field">
-            <label class="field__label" for="tire-position">${t("tires.position")}</label>
-            <select class="field__input" id="tire-position" name="position">
-              ${freePositions
-                .map(
-                  (pos) =>
-                    `<option value="${pos}" ${pos === selected ? "selected" : ""}>${getTirePositionDisplayName(pos)}</option>`,
-                )
-                .join("")}
-            </select>
-          </div>
+          ${
+            pairMode
+              ? pairAxleHtml(dataset, vehicleId)
+              : singleBlocked
+                ? `<div class="box box--warn"><span data-icon="triangle-alert"></span>
+                     <span>${t("tires.errorGeneric")}</span></div>`
+              : `<div class="field">
+                   <label class="field__label" for="tire-position">${t("tires.position")}</label>
+                   <select class="field__input" id="tire-position" name="position">
+                     ${freePositions
+                       .map(
+                         (pos) =>
+                           `<option value="${pos}" ${
+                             pos === selected ? "selected" : ""
+                           }>${getTirePositionDisplayName(pos)}</option>`,
+                       )
+                       .join("")}
+                   </select>
+                 </div>`
+          }
           <div class="field">
             <label class="field__label" for="tire-install-date">${t("tires.installedAt")}</label>
             ${dateFieldHtml({
@@ -845,10 +947,18 @@ function installModalHtml(): string {
               value="${escHtml(formValue("installationOdometer", vehicle?.currentOdometer != null ? String(vehicle.currentOdometer) : ""))}" />
           </div>
           <div class="field">
-            <label class="field__label" for="tire-price">${t("tires.price")}</label>
-            <input class="field__input" id="tire-price" name="purchasePrice" type="number"
-              inputmode="numeric" min="0" step="1" value="${escHtml(formValue("purchasePrice"))}" />
-            <p class="field__hint">${t("tires.priceHint")}</p>
+            <label class="field__label" for="tire-price">${
+              pairMode ? t("tires.pairTotalPrice") : t("tires.price")
+            }</label>
+            <input class="field__input${pairMode ? " js-pair-total" : ""}" id="tire-price"
+              name="${pairMode ? "totalPrice" : "purchasePrice"}" type="number"
+              inputmode="numeric" min="0" step="1"
+              value="${escHtml(formValue(pairMode ? "totalPrice" : "purchasePrice"))}" />
+            <p class="field__hint">${
+              pairMode
+                ? `${t("tires.pairPerTire")}: <span id="tire-pair-per-tire">—</span>`
+                : t("tires.priceHint")
+            }</p>
           </div>
           <div class="field">
             <label class="field__label" for="tire-lifespan">${t("tires.lifespan")}</label>
@@ -865,7 +975,9 @@ function installModalHtml(): string {
         </div>
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--filled">${t("tires.addTire")}</button>
+          <button type="submit" class="btn btn--filled" ${singleBlocked ? "disabled" : ""}>${
+            pairMode ? t("tires.submitPair") : t("tires.addTire")
+          }</button>
         </div>
       </form>
     </div>
@@ -1621,6 +1733,36 @@ function bind(container: HTMLElement): void {
   container.addEventListener("input", captureValue);
   container.addEventListener("change", captureValue);
 
+  // Install form: single or paired mode, axle choice, live per-tire price.
+  container.querySelectorAll<HTMLInputElement>('input[name="installMode"]').forEach((input) => {
+    input.addEventListener("change", () => {
+      state.installMode = input.value === "pair" ? "pair" : "single";
+      state.error = "";
+      redraw(container);
+    });
+  });
+  container.querySelector<HTMLSelectElement>(".js-pair-axle")?.addEventListener("change", (event) => {
+    state.pairAxle =
+      (event.target as HTMLSelectElement).value === "rear" ? "rear" : "front";
+    state.error = "";
+    redraw(container);
+  });
+  const pairTotalInput = container.querySelector<HTMLInputElement>(".js-pair-total");
+  if (pairTotalInput) {
+    const perTireOut = container.querySelector<HTMLElement>("#tire-pair-per-tire");
+    const update = (): void => {
+      const total = numberOrNull(pairTotalInput.value);
+      if (perTireOut) {
+        perTireOut.textContent =
+          total != null
+            ? `${faNum(Math.round(total / 2))} ${currencyLabel(store.get().settings.currency)}`
+            : "—";
+      }
+    };
+    pairTotalInput.addEventListener("input", update);
+    update();
+  }
+
   // Rotation pattern + manual-target conflict prevention.
   container.querySelectorAll<HTMLInputElement>('input[name="pattern"]').forEach((input) => {
     input.addEventListener("change", () => {
@@ -1726,6 +1868,7 @@ function fail(container: HTMLElement, message: string): void {
 }
 
 function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
+  if (state.installMode === "pair") return submitPairInstall(container, form);
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -1752,6 +1895,48 @@ function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
   }
   state.modal = null;
   closeForm();
+  redraw(container);
+}
+
+/** Paired install: two identical tires on one axle, one shared event. */
+function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void {
+  const data = new FormData(form);
+  const vehicleId = resolveVehicleId();
+  if (!vehicleId) return fail(container, t("tires.noVehicle"));
+  const brand = String(data.get("brand") ?? "").trim();
+  if (brand === "") return fail(container, t("tires.errorGeneric"));
+
+  const positions = [...AXLE_POSITIONS[state.pairAxle]];
+  const dataset = store.get();
+  const occupied = positions.some(
+    (position) => activeTireAt(dataset, vehicleId, position) != null,
+  );
+  if (occupied && data.get("confirmReplace") == null) {
+    return fail(container, t("tires.errorPairConfirm"));
+  }
+
+  try {
+    createTirePair({
+      vehicleId,
+      brand,
+      model: String(data.get("model") ?? "").trim() || null,
+      dotCode: String(data.get("dotCode") ?? "").trim() || null,
+      installationDate: String(data.get("installationDate") ?? todayIso()),
+      installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
+      totalPrice: numberOrNull(data.get("totalPrice")),
+      expectedLifespanKm:
+        numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+      condition: readCondition(data.get("condition")),
+      previousKilometers: numberOrNull(data.get("previousKilometers")),
+      positions,
+      notes: String(data.get("notes") ?? ""),
+    });
+  } catch (error) {
+    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
+  }
+  state.modal = null;
+  closeForm();
+  state.reminderNotice = t("tires.pairSaved");
   redraw(container);
 }
 

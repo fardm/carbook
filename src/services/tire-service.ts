@@ -22,6 +22,7 @@ import {
   calculateTireSetSummary,
   editTire,
   installTire,
+  installTirePair,
   deactivateTire,
   moveTire,
   reactivateTire,
@@ -31,6 +32,7 @@ import {
   tireHistory,
   vehicleTireHistory,
   type EditTireParams,
+  type InstallTirePairParams,
   type InstallTireParams,
   type ReplaceTiresParams,
   type RotateTiresParams,
@@ -108,6 +110,20 @@ export function createTire(params: InstallTireParams): { tire: Tire; event: Tire
     result = installTire(draft, params);
   });
   if (!result) throw new Error("ثبت لاستیک انجام نشد");
+  return result;
+}
+
+/** Records two identical tires of one axle in one atomic event. */
+export function createTirePair(params: InstallTirePairParams): {
+  tires: Tire[];
+  event: TireEvent;
+  replaced: Tire[];
+} {
+  let result: { tires: Tire[]; event: TireEvent; replaced: Tire[] } | null = null;
+  store.update((draft) => {
+    result = installTirePair(draft, params);
+  });
+  if (!result) throw new Error("ثبت جفتی لاستیک انجام نشد");
   return result;
 }
 
