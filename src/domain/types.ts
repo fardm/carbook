@@ -161,7 +161,7 @@ export interface Reminder {
   /** Linked maintenance item; null = standalone reminder. */
   serviceId: string | null;
   /** Linked tire (optional). Kept when a tire becomes the spare; cleared and
-   * disabled when the tire is sold/scrapped so no reminder is orphaned. */
+   * disabled when the tire leaves the use cycle so no reminder is orphaned. */
   tireId?: string | null;
   /** True when this reminder is SERVICE-SYNCHRONIZED: it was created from
    * the service's detail page and its due date/mileage are resolved live

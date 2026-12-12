@@ -16,16 +16,16 @@ import type {
   RotationPattern,
   TireSetSummary,
   TireCalculation,
-  TireStatus,
 } from "../domain/tire-types";
 import {
   calculateTire,
   calculateTireSetSummary,
   editTire,
   installTire,
+  deactivateTire,
   moveTire,
+  reactivateTire,
   replaceTires,
-  retireTire,
   resolveRotationAssignments,
   rotateTires,
   tireHistory,
@@ -161,19 +161,40 @@ export function replaceVehicleTires(params: ReplaceTiresParams): {
   return result;
 }
 
-export function retireVehicleTire(params: {
+export function deactivateVehicleTire(params: {
   tireId: string;
-  status: Extract<TireStatus, "sold" | "scrapped">;
   eventDate: string;
   odometerAtEvent: number;
   notes: string;
 }): { event: TireEvent } {
   let result: { event: TireEvent } | null = null;
   store.update((draft) => {
-    result = retireTire(draft, params);
+    result = deactivateTire(draft, params);
   });
-  if (!result) throw new Error("خروج لاستیک از چرخه انجام نشد");
+  if (!result) throw new Error("غیرفعال کردن لاستیک انجام نشد");
   return result;
+}
+
+export function reactivateVehicleTire(params: {
+  tireId: string;
+  position: TirePosition;
+  eventDate: string;
+  odometerAtEvent: number;
+  notes: string;
+}): { event: TireEvent } {
+  let result: { event: TireEvent } | null = null;
+  store.update((draft) => {
+    result = reactivateTire(draft, params);
+  });
+  if (!result) throw new Error("فعال‌سازی مجدد لاستیک انجام نشد");
+  return result;
+}
+
+/** Tires of the vehicle that are out of the use cycle. */
+export function getInactiveTiresForVehicle(vehicleId: string): Tire[] {
+  return store
+    .get()
+    .tires.filter((tire) => tire.vehicleId === vehicleId && tire.status === "inactive");
 }
 
 /** The reminder linked to a tire, if any (one reminder per tire). */
@@ -264,8 +285,8 @@ export function saveTireReminder(params: TireReminderParams): Reminder {
 
 /**
  * Creates a reminder for one tire's suggested replacement date/mileage and
- * links it by id. Replacement keeps the link when the tire stays active as
- * the spare; selling/scrapping detaches and disables it (see retireTire).
+ * links it by id. Deactivation or replacement detaches and disables the link
+ * (see deactivateTire).
  */
 export function createTireReminder(
   tireId: string,

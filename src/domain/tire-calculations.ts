@@ -11,14 +11,15 @@ import { createId } from "./ids";
 import { todayIso } from "./calendar";
 import type { Dataset, Vehicle } from "./types";
 import type {
+  NewTireInfo,
   Tire,
+  TireCondition,
   TireEvent,
   TireEventItem,
   TirePosition,
   TirePositionAssignment,
   TireReplacement,
   TireSetSummary,
-  TireStatus,
   TireCalculation,
   RotationPattern,
 } from "./tire-types";
@@ -31,6 +32,8 @@ import {
   getTirePositionDisplayName,
   isPositionAvailable,
   monthsBetween,
+  normalizeCondition,
+  normalizePreviousKilometers,
   validatePositionAssignments,
 } from "./tire-utils";
 
@@ -163,8 +166,24 @@ export interface InstallTireParams {
   purchasePrice: number | null;
   /** Expected tread life of this tire in km; null = app default. */
   expectedLifespanKm?: number | null;
+  /** New or used; absent = new. */
+  condition?: TireCondition;
+  /** Earlier kilometers of a used tire (optional). */
+  previousKilometers?: number | null;
   position: TirePosition;
   notes: string;
+}
+
+/** Shared check of the wear state and its optional earlier kilometers. */
+export function conditionErrors(
+  condition: TireCondition,
+  previousKilometers: number | null | undefined,
+): string[] {
+  if (condition !== "used" || previousKilometers == null) return [];
+  if (!Number.isFinite(previousKilometers) || previousKilometers < 0) {
+    return ["کیلومتر کارکرد قبلی معتبر نیست"];
+  }
+  return [];
 }
 
 export function validateTireInstallation(
@@ -185,6 +204,12 @@ export function validateTireInstallation(
   ) {
     errors.push("کارکرد تخمینی باید عددی مثبت باشد");
   }
+  errors.push(
+    ...conditionErrors(
+      normalizeCondition(params.condition),
+      params.previousKilometers,
+    ),
+  );
   if (!isPositionAvailable(dataset.tires, params.vehicleId, params.position)) {
     errors.push(
       `موقعیت ${getTirePositionDisplayName(params.position)} قبلاً اشغال شده است`,
@@ -212,6 +237,11 @@ export function installTire(
     installationOdometer: params.installationOdometer,
     purchasePrice: params.purchasePrice,
     expectedLifespanKm: normalizeLifespan(params.expectedLifespanKm),
+    condition: normalizeCondition(params.condition),
+    previousKilometers: normalizePreviousKilometers(
+      normalizeCondition(params.condition),
+      params.previousKilometers,
+    ),
     currentPosition: params.position,
     status: "active",
     notes: params.notes.trim(),
@@ -264,6 +294,10 @@ export interface EditTireParams {
   purchasePrice: number | null;
   /** Expected tread life of this tire in km; null = app default. */
   expectedLifespanKm?: number | null;
+  /** New or used; absent = keep the stored value. */
+  condition?: TireCondition;
+  /** Earlier kilometers of a used tire. */
+  previousKilometers?: number | null;
   notes: string;
 }
 
@@ -293,8 +327,15 @@ export function editTire(draft: Dataset, params: EditTireParams): Tire {
   ) {
     errors.push("کارکرد تخمینی باید عددی مثبت باشد");
   }
+  const condition = normalizeCondition(params.condition ?? tire.condition);
+  errors.push(...conditionErrors(condition, params.previousKilometers));
   if (errors.length > 0) throw new Error(errors.join("؛ "));
 
+  tire.condition = condition;
+  tire.previousKilometers = normalizePreviousKilometers(
+    condition,
+    params.previousKilometers,
+  );
   tire.brand = params.brand.trim();
   tire.model = params.model?.trim() || null;
   tire.dotCode = params.dotCode?.trim() || null;
@@ -465,6 +506,25 @@ export interface ReplaceTiresParams {
   notes: string;
 }
 
+/** Validates the facts of one new tire (install or replacement). */
+export function newTireErrors(newTire: NewTireInfo): string[] {
+  const errors: string[] = [];
+  if (newTire.brand.trim() === "") errors.push("برند لاستیک جدید الزامی است");
+  if (newTire.dotCode != null && !/^\d{4}$/.test(newTire.dotCode)) {
+    errors.push("کد DOT باید چهار رقم باشد");
+  }
+  if (
+    newTire.expectedLifespanKm != null &&
+    (!Number.isFinite(newTire.expectedLifespanKm) || newTire.expectedLifespanKm <= 0)
+  ) {
+    errors.push("کارکرد تخمینی باید عددی مثبت باشد");
+  }
+  errors.push(
+    ...conditionErrors(normalizeCondition(newTire.condition), newTire.previousKilometers),
+  );
+  return errors;
+}
+
 /** Validates a 1/2/4-tire replacement before anything is written. */
 export function validateReplacement(
   dataset: Dataset,
@@ -492,13 +552,7 @@ export function validateReplacement(
       errors.push(`لاستیک ${oldTire.brand} غیرفعال است`);
       continue;
     }
-    if (entry.newTire.brand.trim() === "") errors.push("برند لاستیک جدید الزامی است");
-    if (entry.newTire.dotCode != null && !/^\d{4}$/.test(entry.newTire.dotCode)) {
-      errors.push("کد DOT باید چهار رقم باشد");
-    }
-    if (entry.disposition === "keep_as_spare" && oldTire.currentPosition === "spare") {
-      errors.push("لاستیک زاپاس را نمی‌توان دوباره زاپاس کرد");
-    }
+    errors.push(...newTireErrors(entry.newTire));
     targetPositions.push(oldTire.currentPosition);
   }
 
@@ -515,30 +569,17 @@ export function validateReplacement(
     }
   }
 
-  // At most one spare: an old tire kept as spare needs a free spare slot.
-  const keepAsSpare = params.replacements.filter(
-    (entry) => entry.disposition === "keep_as_spare",
-  );
-  if (keepAsSpare.length > 1) errors.push("فقط یک لاستیک می‌تواند زاپاس شود");
-  if (keepAsSpare.length === 1) {
-    const spareBusy = dataset.tires.some(
-      (tire) =>
-        tire.vehicleId === params.vehicleId &&
-        tire.status === "active" &&
-        tire.currentPosition === "spare" &&
-        !selectedIds.includes(tire.id) &&
-        tire.id !== keepAsSpare[0].oldTireId,
-    );
-    if (spareBusy) errors.push("موقعیت زاپاس هم‌اکنون اشغال است");
-  }
+  // At most one spare: only ONE active tire may sit in the spare slot. New
+  // tires take the old tire's position, so this is checked by the position
+  // availability rule above.
 
   return errors;
 }
 
 /**
- * Replaces 1, 2 or 4 tires in one atomic event. Old tires are sold, scrapped
- * or moved to the spare slot (identity and history preserved). New tires get
- * their own identity and a purchase event date/odometer.
+ * Replaces 1, 2 or 4 tires in one atomic event. Every old tire leaves the use
+ * cycle (status inactive, facts and history kept) and its new tire takes the
+ * same position.
  */
 export function replaceTires(
   draft: Dataset,
@@ -578,6 +619,11 @@ export function replaceTires(
       installationOdometer: params.odometerAtEvent,
       purchasePrice: entry.newTire.purchasePrice,
       expectedLifespanKm: normalizeLifespan(entry.newTire.expectedLifespanKm),
+      condition: normalizeCondition(entry.newTire.condition),
+      previousKilometers: normalizePreviousKilometers(
+        normalizeCondition(entry.newTire.condition),
+        entry.newTire.previousKilometers,
+      ),
       currentPosition: position,
       status: "active",
       notes: entry.newTire.notes.trim(),
@@ -587,13 +633,9 @@ export function replaceTires(
     newTires.push(newTire);
     draft.tires.push(newTire);
 
-    const newStatus: TireStatus =
-      entry.disposition === "sell" ? "sold" : entry.disposition === "scrap" ? "scrapped" : "active";
-    const toPosition: TirePosition | null =
-      entry.disposition === "keep_as_spare" ? "spare" : null;
-
-    oldTire.status = newStatus;
-    if (toPosition) oldTire.currentPosition = toPosition;
+    // The old tire leaves the use cycle. Its position and history stay on
+    // record, but only active tires occupy positions.
+    oldTire.status = "inactive";
     oldTire.updatedAt = now;
 
     draft.tireEventItems.push({
@@ -601,9 +643,9 @@ export function replaceTires(
       tireEventId: event.id,
       tireId: oldTire.id,
       fromPosition: position,
-      toPosition,
+      toPosition: null,
       newTireId: newTire.id,
-      newStatus,
+      newStatus: "inactive",
       individualCost: null,
       createdAt: now,
     });
@@ -621,22 +663,25 @@ export function replaceTires(
     });
   }
 
-  // A sold/scrapped tire can no longer receive a reminder. Clear the link so
-  // no reminder is left pointing at a tire outside the use cycle.
+  // An inactive tire can no longer receive a reminder. Clear the link so no
+  // reminder is left pointing at a tire outside the use cycle.
   releaseTireReminders(draft, oldTires.filter((tire) => tire.status !== "active"));
 
   return { event, newTires, oldTires };
 }
 
 /* ------------------------------------------------------------------------- */
-/* Retirement                                                                */
+/* Deactivation / reactivation                                               */
 /* ------------------------------------------------------------------------- */
 
-export function retireTire(
+/**
+ * Takes one tire out of the use cycle. Its position is no longer shown on the
+ * car and the tire cannot be rotated or replaced until it comes back.
+ */
+export function deactivateTire(
   draft: Dataset,
   params: {
     tireId: string;
-    status: Extract<TireStatus, "sold" | "scrapped">;
     eventDate: string;
     odometerAtEvent: number;
     notes: string;
@@ -644,7 +689,7 @@ export function retireTire(
 ): { event: TireEvent } {
   const tire = draft.tires.find((candidate) => candidate.id === params.tireId);
   if (!tire) throw new Error("لاستیک یافت نشد");
-  if (tire.status !== "active") throw new Error("این لاستیک قبلاً از چرخه خارج شده است");
+  if (tire.status !== "active") throw new Error("این لاستیک از قبل غیرفعال است");
 
   const now = new Date().toISOString();
   const event: TireEvent = {
@@ -653,9 +698,7 @@ export function retireTire(
     eventType: "retire",
     eventDate: params.eventDate,
     odometerAtEvent: params.odometerAtEvent,
-    notes:
-      params.notes.trim() ||
-      (params.status === "sold" ? "فروش لاستیک" : "اسقاط لاستیک"),
+    notes: params.notes.trim() || "غیرفعال کردن لاستیک",
     totalCost: null,
     createdAt: now,
   };
@@ -667,14 +710,72 @@ export function retireTire(
     fromPosition: tire.currentPosition,
     toPosition: null,
     newTireId: null,
-    newStatus: params.status,
+    newStatus: "inactive",
     individualCost: null,
     createdAt: now,
   });
 
-  tire.status = params.status;
+  tire.status = "inactive";
   tire.updatedAt = now;
   releaseTireReminders(draft, [tire]);
+
+  return { event };
+}
+
+/**
+ * Puts an inactive tire back into the use cycle at a chosen position.
+ *
+ * The re-installation is a new event. The FIRST installation date and
+ * odometer are kept unchanged, and the tire's history stays as it was.
+ */
+export function reactivateTire(
+  draft: Dataset,
+  params: {
+    tireId: string;
+    position: TirePosition;
+    eventDate: string;
+    odometerAtEvent: number;
+    notes: string;
+  },
+): { event: TireEvent } {
+  const tire = draft.tires.find((candidate) => candidate.id === params.tireId);
+  if (!tire) throw new Error("لاستیک یافت نشد");
+  if (tire.status !== "inactive") throw new Error("این لاستیک غیرفعال نیست");
+  if (!isPositionAvailable(draft.tires, tire.vehicleId, params.position)) {
+    throw new Error(
+      `موقعیت ${getTirePositionDisplayName(params.position)} اشغال شده است`,
+    );
+  }
+
+  const now = new Date().toISOString();
+  const event: TireEvent = {
+    id: createId(),
+    vehicleId: tire.vehicleId,
+    eventType: "reactivate",
+    eventDate: params.eventDate,
+    odometerAtEvent: params.odometerAtEvent,
+    notes:
+      params.notes.trim() ||
+      `نصب مجدد در ${getTirePositionDisplayName(params.position)}`,
+    totalCost: null,
+    createdAt: now,
+  };
+  draft.tireEvents.push(event);
+  draft.tireEventItems.push({
+    id: createId(),
+    tireEventId: event.id,
+    tireId: tire.id,
+    fromPosition: null,
+    toPosition: params.position,
+    newTireId: null,
+    newStatus: "active",
+    individualCost: null,
+    createdAt: now,
+  });
+
+  tire.status = "active";
+  tire.currentPosition = params.position;
+  tire.updatedAt = now;
 
   return { event };
 }

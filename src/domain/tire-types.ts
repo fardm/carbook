@@ -17,23 +17,28 @@ export type TirePosition =
 
 /**
  * Lifecycle status, independent of the position:
- * - active: usable (on the vehicle or in the spare slot)
- * - sold / scrapped: left the cycle and can never be moved or installed again
+ * - active: in the use cycle (on the vehicle or in the spare slot)
+ * - inactive: temporarily out of the cycle; facts and history are kept and
+ *   the tire can be reactivated into any free position
  */
-export type TireStatus = "active" | "sold" | "scrapped";
+export type TireStatus = "active" | "inactive";
+
+/** Wear state of the tire when it was recorded, independent of status. */
+export type TireCondition = "new" | "used";
 
 /**
  * Shared event types. One event row describes a multi-tire operation once;
  * its per-tire details live in tireEventItems.
+ *
+ * "retire" is the deactivation event (out of the use cycle);
+ * "reactivate" puts an inactive tire back into a position.
  */
 export type TireEventType =
   | "purchase_install"
   | "rotation"
   | "replacement"
-  | "retire";
-
-/** What happens to an old tire removed during a replacement. */
-export type TireDisposition = "keep_as_spare" | "sell" | "scrap";
+  | "retire"
+  | "reactivate";
 
 /** Supported rotation patterns (manual assignments are sent separately). */
 export type RotationPattern = "front_to_rear" | "cross" | "manual";
@@ -48,13 +53,20 @@ export interface Tire {
   /** Four-digit DOT week/year code, e.g. "3224". Optional. */
   dotCode: string | null;
 
-  /** First installation facts — never changed by rotations or replacement. */
+  /** First installation facts — never changed by rotations, deactivation or
+   * reactivation. */
   installationDate: string; // "yyyy-mm-dd"
   installationOdometer: number;
   purchasePrice: number | null;
   /** Expected tread life of THIS tire in km (health estimate). Independent
    * of position and rotation. Null/absent = the default lifespan. */
   expectedLifespanKm?: number | null;
+
+  /** New or used when recorded; used tires may carry earlier kilometers. */
+  condition: TireCondition;
+  /** Kilometers the tire had already covered before it was recorded (used
+   * tires only). Counts toward usage and health. */
+  previousKilometers: number | null;
 
   /** Current location and lifecycle state. */
   currentPosition: TirePosition;
@@ -65,7 +77,7 @@ export interface Tire {
   updatedAt: string; // ISO datetime
 }
 
-/** One shared event (purchase, rotation, replacement, retirement). */
+/** One shared event (purchase, rotation, replacement, deactivation…). */
 export interface TireEvent {
   id: string;
   vehicleId: string;
@@ -90,7 +102,7 @@ export interface TireEventItem {
   /** Set on the old tire's item in a replacement. */
   newTireId: string | null;
 
-  /** New lifecycle status (retirement / replacement). */
+  /** New lifecycle status (deactivation / replacement). */
   newStatus: TireStatus | null;
 
   individualCost: number | null;
@@ -130,13 +142,16 @@ export interface NewTireInfo {
   dotCode: string | null;
   purchasePrice: number | null;
   expectedLifespanKm?: number | null;
+  /** New or used; absent = new. */
+  condition?: TireCondition;
+  /** Kilometers already covered before recording (used tires). */
+  previousKilometers?: number | null;
   notes: string;
 }
 
 /** Input for the replacement operation (one entry per replaced tire). */
 export interface TireReplacement {
   oldTireId: string;
-  disposition: TireDisposition;
   newTire: NewTireInfo;
 }
 

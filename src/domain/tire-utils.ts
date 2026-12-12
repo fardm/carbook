@@ -12,6 +12,7 @@ import { addMonths, todayIso } from "../domain/calendar";
 import type {
   CurrentTirePositions,
   Tire,
+  TireCondition,
   TireHealth,
   TirePosition,
   TirePositionAssignment,
@@ -55,6 +56,24 @@ export const DEFAULT_TIRE_LIFESPAN_KM = 40_000;
 /** Expected calendar life of a tire in months (rubber aging). */
 export const DEFAULT_TIRE_LIFESPAN_MONTHS = 60;
 
+/** Wear state of a stored value; anything but "used" counts as new. */
+export function normalizeCondition(value: unknown): TireCondition {
+  return value === "used" ? "used" : "new";
+}
+
+/**
+ * Earlier kilometers of a used tire. A new tire always has none; a missing or
+ * invalid value means "unknown" and counts as zero.
+ */
+export function normalizePreviousKilometers(
+  condition: TireCondition,
+  value: number | null | undefined,
+): number | null {
+  if (condition !== "used") return null;
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  return Math.round(value);
+}
+
 /**
  * Calculates usage and health for one tire.
  *
@@ -70,10 +89,10 @@ export function calculateTireHealth(
   currentDate: string = todayIso(),
   timeLifespanMonths: number | null = DEFAULT_TIRE_LIFESPAN_MONTHS,
 ): TireHealth {
+  const previousKilometers = Math.max(0, tire.previousKilometers ?? 0);
   const kilometersUsed =
-    currentOdometer != null
-      ? Math.max(0, currentOdometer - tire.installationOdometer)
-      : 0;
+    previousKilometers +
+    (currentOdometer != null ? Math.max(0, currentOdometer - tire.installationOdometer) : 0);
 
   let healthByDistance = 100;
   let estimatedRemainingKm: number | null = null;
@@ -85,7 +104,10 @@ export function calculateTireHealth(
       Math.min(100, ((expectedLifespanKm - kilometersUsed) / expectedLifespanKm) * 100),
     );
     estimatedRemainingKm = Math.max(0, expectedLifespanKm - kilometersUsed);
-    suggestedReplacementOdometer = tire.installationOdometer + expectedLifespanKm;
+    // The odometer at which THIS tire reaches its lifespan: earlier kilometers
+    // of a used tire shorten the distance left on the vehicle.
+    suggestedReplacementOdometer =
+      tire.installationOdometer + Math.max(0, expectedLifespanKm - previousKilometers);
   }
 
   let healthByTime = 100;

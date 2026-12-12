@@ -397,8 +397,12 @@ function rowToTire(row: TireRow): Dataset["tires"][number] {
     installationDate: row.installation_date,
     installationOdometer: Number(row.installation_odometer),
     purchasePrice: row.purchase_price != null ? Number(row.purchase_price) : null,
+    expectedLifespanKm: null,
+    condition: "new",
+    previousKilometers: null,
     currentPosition: (row.current_position as Dataset["tires"][number]["currentPosition"]) ?? "spare",
-    status: (row.status as Dataset["tires"][number]["status"]) ?? "active",
+    // Legacy cloud rows carry sold/scrapped; both mean "out of the cycle".
+    status: row.status === "active" || row.status == null ? "active" : "inactive",
     notes: row.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -413,8 +413,10 @@ function normalizeTires(rows: unknown): Dataset["tires"] {
     )
       ? (row.currentPosition as Dataset["tires"][number]["currentPosition"])
       : "spare";
-    const status = ["active", "sold", "scrapped"].includes(row.status as string)
-      ? (row.status as Dataset["tires"][number]["status"])
+    // Legacy rows used sold/scrapped for tires that left the cycle; both are
+    // now the single "inactive" status.
+    const status = row.status === "inactive" || row.status === "sold" || row.status === "scrapped"
+      ? "inactive"
       : "active";
     out.push({
       id,
@@ -431,6 +433,17 @@ function normalizeTires(rows: unknown): Dataset["tires"] {
       purchasePrice:
         typeof row.purchasePrice === "number" && Number.isFinite(row.purchasePrice)
           ? row.purchasePrice
+          : null,
+      expectedLifespanKm:
+        typeof row.expectedLifespanKm === "number" && Number.isFinite(row.expectedLifespanKm)
+          ? row.expectedLifespanKm
+          : null,
+      condition: row.condition === "used" ? "used" : "new",
+      previousKilometers:
+        row.condition === "used" &&
+        typeof row.previousKilometers === "number" &&
+        Number.isFinite(row.previousKilometers)
+          ? row.previousKilometers
           : null,
       currentPosition: position,
       status,
@@ -452,9 +465,13 @@ function normalizeTireEvents(rows: unknown): Dataset["tireEvents"] {
     if (seen.has(id)) continue;
     seen.add(id);
     if (typeof row.vehicleId !== "string" || row.vehicleId === "") continue;
-    const eventType = ["purchase_install", "rotation", "replacement", "retire"].includes(
-      row.eventType as string,
-    )
+    const eventType = [
+      "purchase_install",
+      "rotation",
+      "replacement",
+      "retire",
+      "reactivate",
+    ].includes(row.eventType as string)
       ? (row.eventType as Dataset["tireEvents"][number]["eventType"])
       : "rotation";
     out.push({

@@ -3,7 +3,7 @@ import { calculateTire, tireHistory } from "../domain/tire-calculations";
 import type {
   RotationPattern,
   Tire,
-  TireDisposition,
+  TireCondition,
   TireEvent,
   TireEventItem,
   TirePosition,
@@ -20,12 +20,14 @@ import { t, type MessageKey } from "../i18n";
 import type { Reminder } from "../domain/types";
 import {
   createTire,
+  deactivateVehicleTire,
   getEventTires,
+  getInactiveTiresForVehicle,
   getTireReminder,
   getVehicleTireHistory,
   moveVehicleTire,
+  reactivateVehicleTire,
   replaceVehicleTires,
-  retireVehicleTire,
   rotateVehicleTires,
   saveTireReminder,
   updateTire,
@@ -54,7 +56,8 @@ type TireModal =
   | { kind: "rotate" }
   | { kind: "replace" }
   | { kind: "move"; tireId: string }
-  | { kind: "retire"; tireId: string }
+  | { kind: "deactivate"; tireId: string }
+  | { kind: "reactivate"; tireId: string }
   | { kind: "edit"; tireId: string }
   | { kind: "reminder"; tireId: string }
   | null;
@@ -86,7 +89,8 @@ const EVENT_LABELS: Record<TireEvent["eventType"], MessageKey> = {
   purchase_install: "tires.eventPurchase",
   rotation: "tires.eventRotation",
   replacement: "tires.eventReplacement",
-  retire: "tires.eventRetire",
+  retire: "tires.eventDeactivate",
+  reactivate: "tires.eventReactivate",
 };
 
 const HEALTH_LABELS: Record<TireCalculation["healthStatus"], MessageKey> = {
@@ -98,8 +102,12 @@ const HEALTH_LABELS: Record<TireCalculation["healthStatus"], MessageKey> = {
 
 const STATUS_LABELS: Record<Tire["status"], MessageKey> = {
   active: "tires.statusActive",
-  sold: "tires.statusSold",
-  scrapped: "tires.statusScrapped",
+  inactive: "tires.statusInactive",
+};
+
+const CONDITION_LABELS: Record<TireCondition, MessageKey> = {
+  new: "tires.conditionNew",
+  used: "tires.conditionUsed",
 };
 
 export function renderTires(container: HTMLElement): () => void {
@@ -163,9 +171,9 @@ function listFabHtml(tireId: string | null): string {
           aria-label="${t("tires.move")}">
           <span data-icon="refresh-cw"></span><span class="tire-fab__label">${t("tires.move")}</span>
         </button>
-        <button type="button" class="btn btn--secondary js-retire-tire" data-id="${escHtml(tire.id)}"
-          aria-label="${t("tires.retire")}">
-          <span data-icon="trash-2"></span><span class="tire-fab__label">${t("tires.retire")}</span>
+        <button type="button" class="btn btn--secondary js-deactivate-tire" data-id="${escHtml(tire.id)}"
+          aria-label="${t("tires.deactivate")}">
+          <span data-icon="trash-2"></span><span class="tire-fab__label">${t("tires.deactivate")}</span>
         </button>
       </div>
     `;
@@ -240,6 +248,8 @@ function tiresListHtml(): string {
     <div class="services-toolbar-row">${tireVehicleToolbarHtml(dataset, vehicleId)}</div>
 
     ${carSchematicHtml(vehicleId)}
+
+    ${inactiveTiresHtml(vehicleId)}
 
     ${accordionHtml(t("tires.setHistory"), setHistoryHtml(vehicleId))}
   `;
@@ -339,6 +349,45 @@ function carSchematicHtml(vehicleId: string): string {
         </div>
       </div>
     </section>
+  `;
+}
+
+/**
+ * Tires that are out of the use cycle. They keep their facts and history and
+ * come back into any free position through فعال‌سازی مجدد.
+ */
+function inactiveTiresHtml(vehicleId: string): string {
+  const inactive = getInactiveTiresForVehicle(vehicleId);
+  if (inactive.length === 0) return "";
+  return `
+    <section class="card">
+      <h2 class="card__title">${t("tires.inactiveList")}</h2>
+      <p class="tire-muted">${t("tires.inactiveHint")}</p>
+      <ul class="item-list">
+        ${inactive.map(inactiveTireRowHtml).join("")}
+      </ul>
+    </section>
+  `;
+}
+
+function inactiveTireRowHtml(tire: Tire): string {
+  const name = `${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}`;
+  const condition = t(CONDITION_LABELS[tire.condition ?? "new"]);
+  return `
+    <li class="item-list__row">
+      <a class="item-list__main" href="${tireDetailHash(tire.id)}">
+        <span class="item-list__icon" data-icon="tire"></span>
+        <div class="item-list__info">
+          <div class="item-list__name">${name}</div>
+          <div class="item-list__meta">${escHtml(tire.id)} — ${condition}</div>
+        </div>
+      </a>
+      <div class="item-list__actions">
+        <button type="button" class="btn btn--text js-reactivate-tire" data-id="${escHtml(tire.id)}">
+          ${t("tires.reactivate")}
+        </button>
+      </div>
+    </li>
   `;
 }
 
@@ -498,8 +547,8 @@ function tireDetailHtml(tireId: string): string {
         ${
           tire.status === "active"
             ? `<button type="button" class="btn btn--secondary js-move-tire" data-id="${escHtml(tire.id)}">${t("tires.move")}</button>
-                <button type="button" class="btn btn--secondary js-retire-tire" data-id="${escHtml(tire.id)}">${t("tires.retire")}</button>`
-            : ""
+                <button type="button" class="btn btn--secondary js-deactivate-tire" data-id="${escHtml(tire.id)}">${t("tires.deactivate")}</button>`
+            : `<button type="button" class="btn btn--filled js-reactivate-tire" data-id="${escHtml(tire.id)}">${t("tires.reactivate")}</button>`
         }
       </div>
     </div>
@@ -572,7 +621,21 @@ function tireDetailHtml(tireId: string): string {
         ${infoRow("tires.brand", escHtml(tire.brand))}
         ${infoRow("tires.model", tire.model ? escHtml(tire.model) : "—")}
         ${infoRow("tires.dot", tire.dotCode ? escHtml(tire.dotCode) : "—")}
-        ${infoRow("tires.position", getTirePositionDisplayName(tire.currentPosition))}
+        ${infoRow(
+          "tires.position",
+          tire.status === "active"
+            ? getTirePositionDisplayName(tire.currentPosition)
+            : t("tires.statusInactive"),
+        )}
+        ${infoRow("tires.condition", t(CONDITION_LABELS[tire.condition ?? "new"]))}
+        ${
+          tire.condition === "used" && tire.previousKilometers != null
+            ? infoRow(
+                "tires.previousKm",
+                `${faNum(tire.previousKilometers)} ${t("tires.kmUnit")}`,
+              )
+            : ""
+        }
         ${infoRow("tires.installedAt", formatDate(tire.installationDate))}
         ${infoRow(
           "tires.installOdometer",
@@ -658,8 +721,10 @@ function modalHtml(): string {
             : state.modal.kind === "reminder"
               ? tireReminderModalHtml(state.modal.tireId)
               : state.modal.kind === "move"
-              ? moveModalHtml(state.modal.tireId)
-              : retireModalHtml(state.modal.tireId);
+                ? moveModalHtml(state.modal.tireId)
+                : state.modal.kind === "reactivate"
+                  ? reactivateModalHtml(state.modal.tireId)
+                  : deactivateModalHtml(state.modal.tireId);
   return `<div class="modal-overlay">${content}</div>`;
 }
 
@@ -728,6 +793,23 @@ function installModalHtml(): string {
             <input class="field__input" id="tire-dot" name="dotCode" type="text" inputmode="numeric"
               maxlength="4" value="${escHtml(formValue("dotCode"))}" />
             <p class="field__hint">${t("tires.dotHint")}</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="tire-condition">${t("tires.condition")}</label>
+            <select class="field__input" id="tire-condition" name="condition">
+              <option value="new" ${
+                formValue("condition", "new") === "new" ? "selected" : ""
+              }>${t("tires.conditionNew")}</option>
+              <option value="used" ${
+                formValue("condition", "new") === "used" ? "selected" : ""
+              }>${t("tires.conditionUsed")}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="tire-previous-km">${t("tires.previousKm")}</label>
+            <input class="field__input" id="tire-previous-km" name="previousKilometers" type="number"
+              inputmode="numeric" min="0" step="1" value="${escHtml(formValue("previousKilometers"))}" />
+            <p class="field__hint">${t("tires.previousKmHint")}</p>
           </div>
           <div class="field">
             <label class="field__label" for="tire-position">${t("tires.position")}</label>
@@ -1010,22 +1092,14 @@ function replaceModalHtml(): string {
 }
 
 function replacementBlockHtml(tire: Tire): string {
-  const dispKey = `disp-${tire.id}`;
-  const current = (formValue(dispKey, "keep_as_spare") as TireDisposition) ?? "keep_as_spare";
   const prefix = `new-${tire.id}`;
+  const condition = formValue(`${prefix}-condition`, "new");
   return `
     <section class="tire-replace-block card">
       <h3 class="card__title">${escHtml(tire.brand)} — ${getTirePositionDisplayName(
         tire.currentPosition,
       )}</h3>
-      <div class="field">
-        <label class="field__label" for="${escHtml(dispKey)}">${t("tires.disposition")}</label>
-        <select class="field__input" id="${escHtml(dispKey)}" name="${escHtml(dispKey)}">
-          <option value="keep_as_spare" ${current === "keep_as_spare" ? "selected" : ""}>${t("tires.keepSpare")}</option>
-          <option value="sell" ${current === "sell" ? "selected" : ""}>${t("tires.sell")}</option>
-          <option value="scrap" ${current === "scrap" ? "selected" : ""}>${t("tires.scrap")}</option>
-        </select>
-      </div>
+      <p class="tire-muted">${t("tires.replaceInactiveHint")}</p>
       <p class="field__label">${t("tires.newTireInfo")}</p>
       <div class="form__grid">
         <div class="field">
@@ -1042,6 +1116,19 @@ function replacementBlockHtml(tire: Tire): string {
           <label class="field__label" for="${prefix}-dot">${t("tires.dot")}</label>
           <input class="field__input" id="${prefix}-dot" name="${prefix}-dot" type="text"
             inputmode="numeric" maxlength="4" value="${escHtml(formValue(`${prefix}-dot`))}" />
+        </div>
+        <div class="field">
+          <label class="field__label" for="${prefix}-condition">${t("tires.condition")}</label>
+          <select class="field__input" id="${prefix}-condition" name="${prefix}-condition">
+            <option value="new" ${condition === "new" ? "selected" : ""}>${t("tires.conditionNew")}</option>
+            <option value="used" ${condition === "used" ? "selected" : ""}>${t("tires.conditionUsed")}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="field__label" for="${prefix}-previous-km">${t("tires.previousKm")}</label>
+          <input class="field__input" id="${prefix}-previous-km" name="${prefix}-previous-km" type="number"
+            inputmode="numeric" min="0" step="1"
+            value="${escHtml(formValue(`${prefix}-previous-km`))}" />
         </div>
         <div class="field">
           <label class="field__label" for="${prefix}-price">${t("tires.price")}</label>
@@ -1091,8 +1178,35 @@ function editModalHtml(tireId: string): string {
             <p class="field__hint">${t("tires.dotHint")}</p>
           </div>
           <div class="field">
+            <label class="field__label" for="tire-edit-condition">${t("tires.condition")}</label>
+            <select class="field__input" id="tire-edit-condition" name="condition">
+              <option value="new" ${
+                formValue("condition", tire.condition ?? "new") === "new" ? "selected" : ""
+              }>${t("tires.conditionNew")}</option>
+              <option value="used" ${
+                formValue("condition", tire.condition ?? "new") === "used" ? "selected" : ""
+              }>${t("tires.conditionUsed")}</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="tire-edit-previous-km">${t("tires.previousKm")}</label>
+            <input class="field__input" id="tire-edit-previous-km" name="previousKilometers" type="number"
+              inputmode="numeric" min="0" step="1"
+              value="${escHtml(
+                formValue(
+                  "previousKilometers",
+                  tire.previousKilometers != null ? String(tire.previousKilometers) : "",
+                ),
+              )}" />
+            <p class="field__hint">${t("tires.previousKmHint")}</p>
+          </div>
+          <div class="field">
             <span class="field__label">${t("tires.position")}</span>
-            <p class="field__static">${getTirePositionDisplayName(tire.currentPosition)}</p>
+            <p class="field__static">${
+              tire.status === "active"
+                ? getTirePositionDisplayName(tire.currentPosition)
+                : t("tires.statusInactive")
+            }</p>
             <p class="field__hint">${t("tires.positionLocked")}</p>
           </div>
           <div class="field">
@@ -1274,48 +1388,113 @@ function moveModalHtml(tireId: string): string {
   `;
 }
 
-function retireModalHtml(tireId: string): string {
+/** Takes one tire out of the use cycle; facts and history stay. */
+function deactivateModalHtml(tireId: string): string {
   const dataset = store.get();
   const tire = dataset.tires.find((candidate) => candidate.id === tireId);
   const vehicle = dataset.vehicles.find((v) => v.id === tire?.vehicleId);
   if (!tire) return "";
   return `
-    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.retireTitle")}">
-      <form id="tire-retire-form" class="form" novalidate>
-        <div class="form__title">${t("tires.retireTitle")}</div>
-        <p class="tire-muted">${t("tires.retireHint")}</p>
+    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.deactivateTitle")}">
+      <form id="tire-deactivate-form" class="form" novalidate>
+        <div class="form__title">${t("tires.deactivateTitle")}</div>
+        <p class="tire-muted">${t("tires.deactivateHint")}</p>
         ${errorHtml()}
-        <div class="field">
-          <label class="field__label" for="tire-retire-status">${t("tires.statusLabel")}</label>
-          <select class="field__input" id="tire-retire-status" name="status">
-            <option value="sold">${t("tires.sell")}</option>
-            <option value="scrapped">${t("tires.scrap")}</option>
-          </select>
-        </div>
         <div class="form__grid">
           <div class="field">
-            <label class="field__label" for="tire-retire-date">${t("tires.eventDate")}</label>
+            <label class="field__label" for="tire-deactivate-date">${t("tires.eventDate")}</label>
             ${dateFieldHtml({
-              fieldId: "tire-retire-date",
+              fieldId: "tire-deactivate-date",
               name: "eventDate",
               value: formValue("eventDate", todayIso()),
               label: t("tires.eventDate"),
             })}
           </div>
           <div class="field">
-            <label class="field__label" for="tire-retire-odometer">${t("tires.eventOdometer")}</label>
-            <input class="field__input" id="tire-retire-odometer" name="odometerAtEvent" type="number"
+            <label class="field__label" for="tire-deactivate-odometer">${t("tires.eventOdometer")}</label>
+            <input class="field__input" id="tire-deactivate-odometer" name="odometerAtEvent" type="number"
               inputmode="numeric" min="0" step="1"
               value="${escHtml(formValue("odometerAtEvent", vehicle?.currentOdometer != null ? String(vehicle.currentOdometer) : ""))}" />
           </div>
         </div>
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--danger">${t("tires.doRetire")}</button>
+          <button type="submit" class="btn btn--filled btn--danger">${t("tires.doDeactivate")}</button>
         </div>
       </form>
     </div>
   `;
+}
+
+/**
+ * Puts an inactive tire back into the use cycle: new position, re-install
+ * date and current odometer. The first installation facts never change.
+ */
+function reactivateModalHtml(tireId: string): string {
+  const dataset = store.get();
+  const tire = dataset.tires.find((candidate) => candidate.id === tireId);
+  const vehicle = dataset.vehicles.find((v) => v.id === tire?.vehicleId);
+  if (!tire) return "";
+  const freePositions = ALL_TIRE_POSITIONS.filter((position) =>
+    isFreePosition(dataset, tire.vehicleId, position),
+  );
+  return `
+    <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.reactivateTitle")}">
+      <form id="tire-reactivate-form" class="form" novalidate>
+        <div class="form__title">${t("tires.reactivateTitle")}</div>
+        <p class="tire-muted">${t("tires.reactivateHint")}</p>
+        ${errorHtml()}
+        <div class="field">
+          <label class="field__label" for="tire-reactivate-position">${t("tires.newPosition")}</label>
+          <select class="field__input" id="tire-reactivate-position" name="position">
+            ${freePositions
+              .map(
+                (position) =>
+                  `<option value="${position}" ${
+                    formValue("position", "spare") === position ? "selected" : ""
+                  }>${getTirePositionDisplayName(position)}</option>`,
+              )
+              .join("")}
+          </select>
+        </div>
+        <div class="form__grid">
+          <div class="field">
+            <label class="field__label" for="tire-reactivate-date">${t("tires.reinstallDate")}</label>
+            ${dateFieldHtml({
+              fieldId: "tire-reactivate-date",
+              name: "eventDate",
+              value: formValue("eventDate", todayIso()),
+              label: t("tires.reinstallDate"),
+            })}
+          </div>
+          <div class="field">
+            <label class="field__label" for="tire-reactivate-odometer">${t("tires.eventOdometer")}</label>
+            <input class="field__input" id="tire-reactivate-odometer" name="odometerAtEvent" type="number"
+              inputmode="numeric" min="0" step="1"
+              value="${escHtml(formValue("odometerAtEvent", vehicle?.currentOdometer != null ? String(vehicle.currentOdometer) : ""))}" />
+          </div>
+        </div>
+        <div class="form__actions">
+          <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
+          <button type="submit" class="btn btn--filled">${t("tires.doReactivate")}</button>
+        </div>
+      </form>
+    </div>
+  `;
+}
+
+/** True when no other active tire of the vehicle holds `position`. */
+function isFreePosition(
+  dataset: ReturnType<typeof store.get>,
+  vehicleId: string,
+  position: TirePosition,
+): boolean {
+  return !dataset.tires.some(
+    (tire) =>
+      tire.vehicleId === vehicleId &&
+      tire.status === "active" &&
+      tire.currentPosition === position,
+  );
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1402,10 +1581,17 @@ function bind(container: HTMLElement): void {
       redraw(container);
     });
   });
-  container.querySelectorAll<HTMLButtonElement>(".js-retire-tire").forEach((button) => {
+  container.querySelectorAll<HTMLButtonElement>(".js-deactivate-tire").forEach((button) => {
     button.addEventListener("click", () => {
       closeForm();
-      state.modal = { kind: "retire", tireId: button.dataset.id ?? "" };
+      state.modal = { kind: "deactivate", tireId: button.dataset.id ?? "" };
+      redraw(container);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-reactivate-tire").forEach((button) => {
+    button.addEventListener("click", () => {
+      closeForm();
+      state.modal = { kind: "reactivate", tireId: button.dataset.id ?? "" };
       redraw(container);
     });
   });
@@ -1477,9 +1663,13 @@ function bind(container: HTMLElement): void {
     event.preventDefault();
     submitMove(container, event.currentTarget as HTMLFormElement);
   });
-  container.querySelector<HTMLFormElement>("#tire-retire-form")?.addEventListener("submit", (event) => {
+  container.querySelector<HTMLFormElement>("#tire-deactivate-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitRetire(container, event.currentTarget as HTMLFormElement);
+    submitDeactivate(container, event.currentTarget as HTMLFormElement);
+  });
+  container.querySelector<HTMLFormElement>("#tire-reactivate-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submitReactivate(container, event.currentTarget as HTMLFormElement);
   });
 }
 
@@ -1511,6 +1701,11 @@ function closeForm(): void {
   state.reminderNotice = "";
 }
 
+/** Tire type from a form field; anything but "used" counts as new. */
+function readCondition(raw: FormDataEntryValue | null): TireCondition {
+  return raw === "used" ? "used" : "new";
+}
+
 function numberOrNull(raw: FormDataEntryValue | null): number | null {
   const text = String(raw ?? "").trim();
   if (text === "") return null;
@@ -1540,6 +1735,8 @@ function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
       purchasePrice: numberOrNull(data.get("purchasePrice")),
       expectedLifespanKm:
         numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+      condition: readCondition(data.get("condition")),
+      previousKilometers: numberOrNull(data.get("previousKilometers")),
       position: String(data.get("position") ?? "front_left") as TirePosition,
       notes: String(data.get("notes") ?? ""),
     });
@@ -1602,7 +1799,6 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
 
   const replacements: TireReplacement[] = state.replaceSelection.map((oldTireId) => ({
     oldTireId,
-    disposition: String(data.get(`disp-${oldTireId}`) ?? "keep_as_spare") as TireDisposition,
     newTire: {
       brand: String(data.get(`new-${oldTireId}-brand`) ?? "").trim(),
       model: String(data.get(`new-${oldTireId}-model`) ?? "").trim() || null,
@@ -1610,6 +1806,8 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
       purchasePrice: numberOrNull(data.get(`new-${oldTireId}-price`)),
       expectedLifespanKm:
         numberOrNull(data.get(`new-${oldTireId}-lifespan`)) ?? DEFAULT_TIRE_LIFESPAN_KM,
+      condition: readCondition(data.get(`new-${oldTireId}-condition`)),
+      previousKilometers: numberOrNull(data.get(`new-${oldTireId}-previous-km`)),
       notes: "",
     },
   }));
@@ -1651,6 +1849,8 @@ function submitEdit(container: HTMLElement, form: HTMLFormElement): void {
       purchasePrice: numberOrNull(data.get("purchasePrice")),
       expectedLifespanKm:
         numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+      condition: readCondition(data.get("condition")),
+      previousKilometers: numberOrNull(data.get("previousKilometers")),
       notes: String(data.get("notes") ?? ""),
     });
   } catch (error) {
@@ -1708,13 +1908,12 @@ function submitMove(container: HTMLElement, form: HTMLFormElement): void {
   redraw(container);
 }
 
-function submitRetire(container: HTMLElement, form: HTMLFormElement): void {
-  if (state.modal?.kind !== "retire") return;
+function submitDeactivate(container: HTMLElement, form: HTMLFormElement): void {
+  if (state.modal?.kind !== "deactivate") return;
   const data = new FormData(form);
   try {
-    retireVehicleTire({
+    deactivateVehicleTire({
       tireId: state.modal.tireId,
-      status: (data.get("status") === "scrapped" ? "scrapped" : "sold") as "sold" | "scrapped",
       eventDate: String(data.get("eventDate") ?? todayIso()),
       odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
       notes: "",
@@ -1724,5 +1923,26 @@ function submitRetire(container: HTMLElement, form: HTMLFormElement): void {
   }
   state.modal = null;
   closeForm();
+  state.reminderNotice = t("tires.deactivateSaved");
+  redraw(container);
+}
+
+function submitReactivate(container: HTMLElement, form: HTMLFormElement): void {
+  if (state.modal?.kind !== "reactivate") return;
+  const data = new FormData(form);
+  try {
+    reactivateVehicleTire({
+      tireId: state.modal.tireId,
+      position: String(data.get("position") ?? "spare") as TirePosition,
+      eventDate: String(data.get("eventDate") ?? todayIso()),
+      odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
+      notes: "",
+    });
+  } catch (error) {
+    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
+  }
+  state.modal = null;
+  closeForm();
+  state.reminderNotice = t("tires.reactivateSaved");
   redraw(container);
 }

@@ -3,10 +3,11 @@ import { defaultDataset } from "../src/domain/defaults";
 import type { Dataset, Reminder, Vehicle } from "../src/domain/types";
 import {
   calculateTire,
+  deactivateTire,
   installTire,
   moveTire,
+  reactivateTire,
   replaceTires,
-  retireTire,
   rotateTires,
   tireHistory,
   vehicleTireHistory,
@@ -205,12 +206,10 @@ describe("tire replacement", () => {
       replacements: [
         {
           oldTireId: fl,
-          disposition: "sell",
           newTire: { brand: "NewFL", model: null, dotCode: "0125", purchasePrice: 6_000_000, notes: "" },
         },
         {
           oldTireId: fr,
-          disposition: "scrap",
           newTire: { brand: "NewFR", model: null, dotCode: "0225", purchasePrice: 6_000_000, notes: "" },
         },
       ],
@@ -227,11 +226,12 @@ describe("tire replacement", () => {
 
     const event = data.tireEvents.find((candidate) => candidate.eventType === "replacement")!;
     expect(data.tireEventItems.filter((item) => item.tireEventId === event.id)).toHaveLength(4);
-    expect(data.tires.find((tire) => tire.id === fl)?.status).toBe("sold");
-    expect(data.tires.find((tire) => tire.id === fr)?.status).toBe("scrapped");
+    // Both old tires left the use cycle instead of being sold or scrapped.
+    expect(data.tires.find((tire) => tire.id === fl)?.status).toBe("inactive");
+    expect(data.tires.find((tire) => tire.id === fr)?.status).toBe("inactive");
   });
 
-  it("7 — turns the old tire into the spare with the SAME identity and history", () => {
+  it("7 — keeps the identity and history of the replaced tire", () => {
     const data = dataset();
     const [fl] = installFour(data);
     const historyBefore = tireHistory(data, fl).length;
@@ -241,7 +241,6 @@ describe("tire replacement", () => {
       replacements: [
         {
           oldTireId: fl,
-          disposition: "keep_as_spare",
           newTire: { brand: "NewFL", model: null, dotCode: null, purchasePrice: null, notes: "" },
         },
       ],
@@ -252,39 +251,169 @@ describe("tire replacement", () => {
     });
 
     const positions = getCurrentTirePositions(data.tires, VEHICLE_ID);
-    expect(positions.spare?.id).toBe(fl);
     expect(positions.front_left?.brand).toBe("NewFL");
+    expect(positions.spare).toBeNull();
     expect(tireHistory(data, fl)).toHaveLength(historyBefore + 1);
   });
 
-  it("8 — keeps the history of sold/scrapped tires", () => {
+  it("8 — deactivating a tire keeps its facts and history", () => {
     const data = dataset();
     const [fl] = installFour(data);
-    replaceTires(data, {
-      vehicleId: VEHICLE_ID,
-      replacements: [
-        {
-          oldTireId: fl,
-          disposition: "sell",
-          newTire: { brand: "NewFL", model: null, dotCode: null, purchasePrice: null, notes: "" },
-        },
-      ],
-      eventDate: "2026-07-01",
-      odometerAtEvent: 30_000,
-      totalCost: null,
-      notes: "",
-    });
-    retireTire(data, {
-      tireId: data.tires.find((tire) => tire.brand === "FR")!.id,
-      status: "scrapped",
+
+    deactivateTire(data, {
+      tireId: fl,
       eventDate: "2026-08-01",
       odometerAtEvent: 35_000,
       notes: "",
     });
 
-    const sold = data.tires.find((tire) => tire.id === fl)!;
-    expect(sold.status).toBe("sold");
+    const tire = data.tires.find((candidate) => candidate.id === fl)!;
+    expect(tire.status).toBe("inactive");
+    expect(tire.installationDate).toBe("2026-01-01");
+    expect(tire.installationOdometer).toBe(10_000);
     expect(tireHistory(data, fl)).toHaveLength(2);
+
+    const positions = getCurrentTirePositions(data.tires, VEHICLE_ID);
+    expect(positions.front_left).toBeNull();
+  });
+});
+
+describe("deactivation and reactivation", () => {
+  it("an inactive tire cannot be rotated or replaced", () => {
+    const data = dataset();
+    const [fl] = installFour(data);
+    deactivateTire(data, {
+      tireId: fl,
+      eventDate: "2026-08-01",
+      odometerAtEvent: 35_000,
+      notes: "",
+    });
+
+    expect(() =>
+      moveTire(data, {
+        tireId: fl,
+        toPosition: "spare",
+        eventDate: "2026-08-02",
+        odometerAtEvent: 35_000,
+        notes: "",
+      }),
+    ).toThrow();
+
+    expect(() =>
+      replaceTires(data, {
+        vehicleId: VEHICLE_ID,
+        replacements: [
+          {
+            oldTireId: fl,
+            newTire: { brand: "New", model: null, dotCode: null, purchasePrice: null, notes: "" },
+          },
+        ],
+        eventDate: "2026-08-02",
+        odometerAtEvent: 35_000,
+        totalCost: null,
+        notes: "",
+      }),
+    ).toThrow();
+  });
+
+  it("reactivates into a chosen position with a new event and the first install facts", () => {
+    const data = dataset();
+    const [fl] = installFour(data);
+    deactivateTire(data, {
+      tireId: fl,
+      eventDate: "2026-08-01",
+      odometerAtEvent: 35_000,
+      notes: "",
+    });
+    const eventsBefore = data.tireEvents.length;
+
+    reactivateTire(data, {
+      tireId: fl,
+      position: "spare",
+      eventDate: "2026-09-01",
+      odometerAtEvent: 40_000,
+      notes: "",
+    });
+
+    const tire = data.tires.find((candidate) => candidate.id === fl)!;
+    expect(tire.status).toBe("active");
+    expect(tire.currentPosition).toBe("spare");
+    expect(tire.installationDate).toBe("2026-01-01");
+    expect(tire.installationOdometer).toBe(10_000);
+    expect(tireHistory(data, fl)).toHaveLength(3);
+
+    const event = data.tireEvents[eventsBefore];
+    expect(event.eventType).toBe("reactivate");
+    expect(event.eventDate).toBe("2026-09-01");
+    expect(event.odometerAtEvent).toBe(40_000);
+    expect(getCurrentTirePositions(data.tires, VEHICLE_ID).spare?.id).toBe(fl);
+  });
+
+  it("rejects a reactivation into an occupied position and a second spare", () => {
+    const data = dataset();
+    const [fl, fr] = installFour(data);
+    deactivateTire(data, {
+      tireId: fl,
+      eventDate: "2026-08-01",
+      odometerAtEvent: 35_000,
+      notes: "",
+    });
+
+    expect(() =>
+      reactivateTire(data, {
+        tireId: fl,
+        position: "front_right",
+        eventDate: "2026-09-01",
+        odometerAtEvent: 40_000,
+        notes: "",
+      }),
+    ).toThrow();
+    expect(data.tires.find((tire) => tire.id === fl)?.status).toBe("inactive");
+
+    reactivateTire(data, {
+      tireId: fl,
+      position: "spare",
+      eventDate: "2026-09-01",
+      odometerAtEvent: 40_000,
+      notes: "",
+    });
+    expect(data.tires.filter((tire) => tire.currentPosition === "spare")).toHaveLength(1);
+    expect(() => install(data, "spare", "S2")).toThrow();
+    expect(data.tires.find((tire) => tire.id === fr)?.status).toBe("active");
+  });
+});
+
+describe("tire type", () => {
+  it("a new tire uses only the kilometers after installation", () => {
+    const data = dataset(40_000);
+    const tire = install(data, "front_left", "FL", 10_000).tire;
+    expect(tire.condition).toBe("new");
+    expect(tire.previousKilometers).toBeNull();
+    expect(calculateTire(tire, { currentOdometer: 40_000 }).kilometersUsed).toBe(30_000);
+  });
+
+  it("a used tire counts its earlier kilometers in usage and health", () => {
+    const data = dataset(40_000);
+    const tire = installTire(data, {
+      vehicleId: VEHICLE_ID,
+      brand: "Used",
+      model: null,
+      dotCode: null,
+      installationDate: "2026-01-01",
+      installationOdometer: 10_000,
+      purchasePrice: null,
+      expectedLifespanKm: 60_000,
+      condition: "used",
+      previousKilometers: 15_000,
+      position: "front_left",
+      notes: "",
+    }).tire;
+
+    const calc = calculateTire(tire, { currentOdometer: 40_000 });
+    expect(tire.condition).toBe("used");
+    expect(calc.kilometersUsed).toBe(45_000);
+    expect(calc.estimatedRemainingKm).toBe(15_000);
+    expect(calc.suggestedReplacementOdometer).toBe(55_000);
   });
 });
 
@@ -374,31 +503,23 @@ describe("position integrity", () => {
 });
 
 describe("reminders linked to tires", () => {
-  it("12 — keeps the link when the old tire becomes the spare", () => {
+  it("12 — clears the link when the tire is deactivated", () => {
     const data = dataset();
     const [fl] = installFour(data);
     data.reminders.push(reminderLinkedTo(fl));
 
-    replaceTires(data, {
-      vehicleId: VEHICLE_ID,
-      replacements: [
-        {
-          oldTireId: fl,
-          disposition: "keep_as_spare",
-          newTire: { brand: "NewFL", model: null, dotCode: null, purchasePrice: null, notes: "" },
-        },
-      ],
+    deactivateTire(data, {
+      tireId: fl,
       eventDate: "2026-07-01",
       odometerAtEvent: 30_000,
-      totalCost: null,
       notes: "",
     });
 
-    expect(data.reminders[0].tireId).toBe(fl);
-    expect(data.reminders[0].enabled).toBe(true);
+    expect(data.reminders[0].tireId).toBeNull();
+    expect(data.reminders[0].enabled).toBe(false);
   });
 
-  it("clears and disables the link when the tire is sold or scrapped", () => {
+  it("clears and disables the link when the tire is replaced", () => {
     const data = dataset();
     const [fl, fr] = installFour(data);
     data.reminders.push(reminderLinkedTo(fl), {
@@ -411,7 +532,6 @@ describe("reminders linked to tires", () => {
       replacements: [
         {
           oldTireId: fl,
-          disposition: "sell",
           newTire: { brand: "NewFL", model: null, dotCode: null, purchasePrice: null, notes: "" },
         },
       ],

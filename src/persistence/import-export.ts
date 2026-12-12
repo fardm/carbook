@@ -65,8 +65,18 @@ const TOP_LEVEL_FIELDS = [
 ] as const;
 
 const TIRE_POSITIONS = ["front_left", "front_right", "rear_left", "rear_right", "spare"] as const;
-const TIRE_STATUSES = ["active", "sold", "scrapped"] as const;
-const TIRE_EVENT_TYPES = ["purchase_install", "rotation", "replacement", "retire"] as const;
+// sold/scrapped are legacy values from older backups; they normalize to
+// "inactive" while the file is assembled.
+const TIRE_STATUSES = ["active", "inactive", "sold", "scrapped"] as const;
+const ACTIVE_TIRE_STATUSES = ["active", "inactive"] as const;
+const TIRE_CONDITIONS = ["new", "used"] as const;
+const TIRE_EVENT_TYPES = [
+  "purchase_install",
+  "rotation",
+  "replacement",
+  "retire",
+  "reactivate",
+] as const;
 
 const REMINDER_TYPES = ["date", "mileage", "date_mileage"] as const;
 const REPEAT_MODES = ["none", "weekly", "monthly", "yearly", "km"] as const;
@@ -563,9 +573,25 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
     serviceHistory: raw.serviceHistory as Dataset["serviceHistory"],
     reminders: raw.reminders as Dataset["reminders"],
     settings: raw.settings as Dataset["settings"],
-    tires: raw.tires as Dataset["tires"],
+    tires: (raw.tires as Dataset["tires"]).map((tire) => ({
+      ...tire,
+      status: tire.status === "active" ? "active" : "inactive",
+      condition: tire.condition === "used" ? "used" : "new",
+      previousKilometers:
+        tire.condition === "used" && isNumber(tire.previousKilometers)
+          ? tire.previousKilometers
+          : null,
+    })),
     tireEvents: raw.tireEvents as Dataset["tireEvents"],
-    tireEventItems: raw.tireEventItems as Dataset["tireEventItems"],
+    tireEventItems: (raw.tireEventItems as Dataset["tireEventItems"]).map((item) => ({
+      ...item,
+      newStatus:
+        item.newStatus == null
+          ? null
+          : (ACTIVE_TIRE_STATUSES as readonly string[]).includes(item.newStatus)
+            ? item.newStatus
+            : "inactive",
+    })),
   };
 }
 
@@ -603,6 +629,21 @@ function validateTires(
     checkField(issues, row, "status", `${path}.status`, { type: "string", nonEmpty: true }, (v) =>
       (TIRE_STATUSES as readonly string[]).includes(v),
     );
+    if (row.condition !== undefined) {
+      checkField(issues, row, "condition", `${path}.condition`, { type: "string" }, (v) =>
+        (TIRE_CONDITIONS as readonly string[]).includes(v),
+      );
+    }
+    if (row.previousKilometers !== undefined) {
+      checkField(
+        issues,
+        row,
+        "previousKilometers",
+        `${path}.previousKilometers`,
+        { type: "number", allowNull: true },
+        (v) => Number.isInteger(v) && v >= 0,
+      );
+    }
     checkField(issues, row, "notes", `${path}.notes`, { type: "string" });
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
     checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
