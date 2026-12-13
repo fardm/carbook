@@ -632,7 +632,6 @@ function tireDetailHtml(tireId: string): string {
       <dl class="info-list">
         ${infoRow("tires.tireId", escHtml(tire.id))}
         ${infoRow("tires.brand", escHtml(tire.brand))}
-        ${infoRow("tires.model", tire.model ? escHtml(tire.model) : "—")}
         ${infoRow("tires.dot", tire.dotCode ? escHtml(tire.dotCode) : "—")}
         ${infoRow(
           "tires.position",
@@ -813,30 +812,31 @@ function pairAxleHtml(
   }));
   const occupied = occupants.filter((entry) => entry.tire != null);
   return `
-    <div class="field tire-pair-preview">
-      <span class="field__label">${t("tires.pairPositions")}</span>
-      <p class="field__hint">${t("tires.pairAxle")}: ${
-        axle === "front" ? t("tires.axleFront") : t("tires.axleRear")
-      } — ${t("tires.pairAutoAxis")}</p>
-      <ul class="tire-preview">
-        ${occupants
-          .map((entry) => {
-            const current = entry.tire
-              ? `${escHtml(entry.tire.brand)}${
-                  entry.tire.model ? ` ${escHtml(entry.tire.model)}` : ""
-                } — ${t("tires.pairReplaceCurrent")}`
-              : t("tires.emptyPosition");
-            return `<li><strong>${getTirePositionDisplayName(
-              entry.position,
-            )}</strong>: ${current}</li>`;
-          })
-          .join("")}
-      </ul>
-      <p class="field__hint">${t("tires.pairCountHint")}</p>
+    <div class="tire-pair-box" role="group" aria-label="${t("tires.pairPositions")}">
+      <div class="tire-pair-box__row">
+        <span class="tire-pair-box__key">${t("tires.pairAxle")}</span>
+        <strong class="tire-pair-box__value">${
+          axle === "front" ? t("tires.axleFront") : t("tires.axleRear")
+        }</strong>
+      </div>
+      ${occupants
+        .map((entry) => {
+          const current = entry.tire
+            ? `${escHtml(entry.tire.brand)}${
+                entry.tire.model ? ` ${escHtml(entry.tire.model)}` : ""
+              } — ${t("tires.pairReplaceCurrent")}`
+            : t("tires.emptyPosition");
+          return `<div class="tire-pair-box__row">
+                    <span class="tire-pair-box__key">${getTirePositionDisplayName(
+                      entry.position,
+                    )}</span>
+                    <span class="tire-pair-box__value">${current}</span>
+                  </div>`;
+        })
+        .join("")}
       ${
         occupied.length > 0
-          ? `<div class="box box--warn"><span data-icon="triangle-alert"></span>
-               <span>${t("tires.pairReplaceWarning")}</span></div>
+          ? `<p class="tire-pair-box__warn">${t("tires.pairReplaceWarning")}</p>
              <label class="tire-replace-row">
                <input type="checkbox" class="js-pair-confirm" name="confirmReplace" />
                <span class="tire-replace-row__main">${t("tires.pairConfirmReplace")}</span>
@@ -864,7 +864,6 @@ function installModalHtml(): string {
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.installTitle")}">
       <form id="tire-install-form" class="form" novalidate>
         <div class="form__title">${t("tires.installTitle")}</div>
-        <p class="tire-muted">${t("tires.installHint")}</p>
         ${errorHtml()}
         ${installModeHtml(pairMode, axle != null)}
         <div class="form__grid">
@@ -874,19 +873,14 @@ function installModalHtml(): string {
               value="${escHtml(formValue("brand"))}" placeholder="${t("tires.brandPlaceholder")}" />
           </div>
           <div class="field">
-            <label class="field__label" for="tire-model">${t("tires.model")}</label>
-            <input class="field__input" id="tire-model" name="model" type="text"
-              value="${escHtml(formValue("model"))}" placeholder="${t("tires.modelPlaceholder")}" />
-          </div>
-          <div class="field">
             <label class="field__label" for="tire-dot">${t("tires.dot")}</label>
             <input class="field__input" id="tire-dot" name="dotCode" type="text" inputmode="numeric"
-              maxlength="4" value="${escHtml(formValue("dotCode"))}" />
-            <p class="field__hint">${t("tires.dotHint")}</p>
+              maxlength="4" value="${escHtml(formValue("dotCode"))}"
+              placeholder="${t("tires.dotHint")}" />
           </div>
           <div class="field">
             <label class="field__label" for="tire-condition">${t("tires.condition")}</label>
-            <select class="field__input" id="tire-condition" name="condition">
+            <select class="field__input js-tire-condition" id="tire-condition" name="condition">
               <option value="new" ${
                 formValue("condition", "new") === "new" ? "selected" : ""
               }>${t("tires.conditionNew")}</option>
@@ -895,15 +889,22 @@ function installModalHtml(): string {
               }>${t("tires.conditionUsed")}</option>
             </select>
           </div>
-          <div class="field">
-            <label class="field__label" for="tire-previous-km">${t("tires.previousKm")}</label>
-            <input class="field__input" id="tire-previous-km" name="previousKilometers" type="number"
-              inputmode="numeric" min="0" step="1" value="${escHtml(formValue("previousKilometers"))}" />
-            <p class="field__hint">${t("tires.previousKmHint")}</p>
-          </div>
           ${
-            pairMode && axle != null
-              ? pairAxleHtml(dataset, vehicleId, axle)
+            // Previous kilometers only make sense for a used tire.
+            formValue("condition", "new") === "used"
+              ? `<div class="field">
+                   <label class="field__label" for="tire-previous-km">${t("tires.previousKm")}</label>
+                   <input class="field__input" id="tire-previous-km" name="previousKilometers" type="number"
+                     inputmode="numeric" min="0" step="1" value="${escHtml(formValue("previousKilometers"))}" />
+                   <p class="field__hint">${t("tires.previousKmHint")}</p>
+                 </div>`
+              : ""
+          }
+          ${
+            // Paired mode installs on both wheels of one axle, so no single
+            // position picker is shown; the summary sits at the form end.
+            pairMode
+              ? ""
               : `<div class="field">
                    <label class="field__label" for="tire-position">${t("tires.position")}</label>
                    <select class="field__input" id="tire-position" name="position">
@@ -929,9 +930,17 @@ function installModalHtml(): string {
           </div>
           <div class="field">
             <label class="field__label" for="tire-odometer">${t("tires.installOdometer")}</label>
-            <input class="field__input" id="tire-odometer" name="installationOdometer" type="number"
-              inputmode="numeric" min="0" step="1"
-              value="${escHtml(formValue("installationOdometer", vehicle?.currentOdometer != null ? String(vehicle.currentOdometer) : ""))}" />
+            <div class="affix-field">
+              <input class="field__input affix-field__input" id="tire-odometer" name="installationOdometer" type="number"
+                inputmode="numeric" min="0" step="1"
+                value="${escHtml(formValue("installationOdometer", vehicle?.currentOdometer != null ? String(vehicle.currentOdometer) : ""))}" />
+              <button type="button" class="affix-field__btn js-use-current-km"
+                ${vehicle?.currentOdometer == null ? "disabled" : ""}
+                title="${escHtml(t("services.useCurrentKm"))}"
+                aria-label="${escHtml(t("services.useCurrentKm"))}">
+                <span data-icon="file-input" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
           <div class="field">
             <label class="field__label" for="tire-price">${
@@ -941,11 +950,11 @@ function installModalHtml(): string {
               name="${pairMode ? "totalPrice" : "purchasePrice"}" type="number"
               inputmode="numeric" min="0" step="1"
               value="${escHtml(formValue(pairMode ? "totalPrice" : "purchasePrice"))}" />
-            <p class="field__hint">${
+            ${
               pairMode
-                ? `${t("tires.pairPerTire")}: <span id="tire-pair-per-tire">—</span>`
-                : t("tires.priceHint")
-            }</p>
+                ? `<p class="field__hint">${t("tires.pairPerTire")}: <span id="tire-pair-per-tire">—</span></p>`
+                : ""
+            }
           </div>
           <div class="field">
             <label class="field__label" for="tire-lifespan">${t("tires.lifespan")}</label>
@@ -959,12 +968,13 @@ function installModalHtml(): string {
             <input class="field__input" id="tire-notes" name="notes" type="text"
               value="${escHtml(formValue("notes"))}" />
           </div>
-        </div>
+                </div>
+        ${pairMode && axle != null ? pairAxleHtml(dataset, vehicleId, axle) : ""}
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-                      <button type="submit" class="btn btn--filled">${
-              pairMode ? t("tires.submitPair") : t("tires.addTire")
-            }</button>
+          <button type="submit" class="btn btn--filled">${
+            pairMode ? t("tires.submitPair") : t("tires.addTire")
+          }</button>
         </div>
       </form>
     </div>
@@ -1214,28 +1224,29 @@ function replacementBlockHtml(tire: Tire): string {
             value="${escHtml(formValue(`${prefix}-brand`))}" />
         </div>
         <div class="field">
-          <label class="field__label" for="${prefix}-model">${t("tires.model")}</label>
-          <input class="field__input" id="${prefix}-model" name="${prefix}-model" type="text"
-            value="${escHtml(formValue(`${prefix}-model`))}" />
-        </div>
-        <div class="field">
           <label class="field__label" for="${prefix}-dot">${t("tires.dot")}</label>
           <input class="field__input" id="${prefix}-dot" name="${prefix}-dot" type="text"
-            inputmode="numeric" maxlength="4" value="${escHtml(formValue(`${prefix}-dot`))}" />
+            inputmode="numeric" maxlength="4" value="${escHtml(formValue(`${prefix}-dot`))}"
+            placeholder="${t("tires.dotHint")}" />
         </div>
         <div class="field">
           <label class="field__label" for="${prefix}-condition">${t("tires.condition")}</label>
-          <select class="field__input" id="${prefix}-condition" name="${prefix}-condition">
+          <select class="field__input js-tire-condition" id="${prefix}-condition" name="${prefix}-condition">
             <option value="new" ${condition === "new" ? "selected" : ""}>${t("tires.conditionNew")}</option>
             <option value="used" ${condition === "used" ? "selected" : ""}>${t("tires.conditionUsed")}</option>
           </select>
         </div>
-        <div class="field">
-          <label class="field__label" for="${prefix}-previous-km">${t("tires.previousKm")}</label>
-          <input class="field__input" id="${prefix}-previous-km" name="${prefix}-previous-km" type="number"
-            inputmode="numeric" min="0" step="1"
-            value="${escHtml(formValue(`${prefix}-previous-km`))}" />
-        </div>
+        ${
+          // Previous kilometers only make sense for a used tire.
+          condition === "used"
+            ? `<div class="field">
+                 <label class="field__label" for="${prefix}-previous-km">${t("tires.previousKm")}</label>
+                 <input class="field__input" id="${prefix}-previous-km" name="${prefix}-previous-km" type="number"
+                   inputmode="numeric" min="0" step="1"
+                   value="${escHtml(formValue(`${prefix}-previous-km`))}" />
+               </div>`
+            : ""
+        }
         <div class="field">
           <label class="field__label" for="${prefix}-price">${t("tires.price")}</label>
           <input class="field__input" id="${prefix}-price" name="${prefix}-price" type="number"
@@ -1273,19 +1284,14 @@ function editModalHtml(tireId: string): string {
               value="${escHtml(formValue("brand", tire.brand))}" placeholder="${t("tires.brandPlaceholder")}" />
           </div>
           <div class="field">
-            <label class="field__label" for="tire-edit-model">${t("tires.model")}</label>
-            <input class="field__input" id="tire-edit-model" name="model" type="text"
-              value="${escHtml(formValue("model", tire.model ?? ""))}" placeholder="${t("tires.modelPlaceholder")}" />
-          </div>
-          <div class="field">
             <label class="field__label" for="tire-edit-dot">${t("tires.dot")}</label>
             <input class="field__input" id="tire-edit-dot" name="dotCode" type="text" inputmode="numeric"
-              maxlength="4" value="${escHtml(formValue("dotCode", tire.dotCode ?? ""))}" />
-            <p class="field__hint">${t("tires.dotHint")}</p>
+              maxlength="4" value="${escHtml(formValue("dotCode", tire.dotCode ?? ""))}"
+              placeholder="${t("tires.dotHint")}" />
           </div>
           <div class="field">
             <label class="field__label" for="tire-edit-condition">${t("tires.condition")}</label>
-            <select class="field__input" id="tire-edit-condition" name="condition">
+            <select class="field__input js-tire-condition" id="tire-edit-condition" name="condition">
               <option value="new" ${
                 formValue("condition", tire.condition ?? "new") === "new" ? "selected" : ""
               }>${t("tires.conditionNew")}</option>
@@ -1294,18 +1300,23 @@ function editModalHtml(tireId: string): string {
               }>${t("tires.conditionUsed")}</option>
             </select>
           </div>
-          <div class="field">
-            <label class="field__label" for="tire-edit-previous-km">${t("tires.previousKm")}</label>
-            <input class="field__input" id="tire-edit-previous-km" name="previousKilometers" type="number"
-              inputmode="numeric" min="0" step="1"
-              value="${escHtml(
-                formValue(
-                  "previousKilometers",
-                  tire.previousKilometers != null ? String(tire.previousKilometers) : "",
-                ),
-              )}" />
-            <p class="field__hint">${t("tires.previousKmHint")}</p>
-          </div>
+          ${
+            // Previous kilometers only make sense for a used tire.
+            formValue("condition", tire.condition ?? "new") === "used"
+              ? `<div class="field">
+                   <label class="field__label" for="tire-edit-previous-km">${t("tires.previousKm")}</label>
+                   <input class="field__input" id="tire-edit-previous-km" name="previousKilometers" type="number"
+                     inputmode="numeric" min="0" step="1"
+                     value="${escHtml(
+                       formValue(
+                         "previousKilometers",
+                         tire.previousKilometers != null ? String(tire.previousKilometers) : "",
+                       ),
+                     )}" />
+                   <p class="field__hint">${t("tires.previousKmHint")}</p>
+                 </div>`
+              : ""
+          }
           <div class="field">
             <span class="field__label">${t("tires.position")}</span>
             <p class="field__static">${
@@ -1326,16 +1337,23 @@ function editModalHtml(tireId: string): string {
           </div>
           <div class="field">
             <label class="field__label" for="tire-edit-odometer">${t("tires.installOdometer")}</label>
-            <input class="field__input" id="tire-edit-odometer" name="installationOdometer" type="number"
-              inputmode="numeric" min="0" step="1"
-              value="${escHtml(formValue("installationOdometer", String(tire.installationOdometer)))}" />
+            <div class="affix-field">
+              <input class="field__input affix-field__input" id="tire-edit-odometer" name="installationOdometer" type="number"
+                inputmode="numeric" min="0" step="1"
+                value="${escHtml(formValue("installationOdometer", String(tire.installationOdometer)))}" />
+              <button type="button" class="affix-field__btn js-use-current-km"
+                ${dataset.vehicles.find((v) => v.id === tire.vehicleId)?.currentOdometer == null ? "disabled" : ""}
+                title="${escHtml(t("services.useCurrentKm"))}"
+                aria-label="${escHtml(t("services.useCurrentKm"))}">
+                <span data-icon="file-input" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
           <div class="field">
             <label class="field__label" for="tire-edit-price">${t("tires.price")}</label>
             <input class="field__input" id="tire-edit-price" name="purchasePrice" type="number"
               inputmode="numeric" min="0" step="1"
               value="${escHtml(formValue("purchasePrice", tire.purchasePrice != null ? String(tire.purchasePrice) : ""))}" />
-            <p class="field__hint">${t("tires.priceHint")}</p>
           </div>
           <div class="field">
             <label class="field__label" for="tire-edit-lifespan">${t("tires.lifespan")}</label>
@@ -1608,6 +1626,7 @@ function isFreePosition(
 /* ------------------------------------------------------------------------- */
 
 function bind(container: HTMLElement): void {
+  bindConditionSelects(container);
   // A tire can only be added by clicking an empty slot in the schematic.
   container.querySelectorAll<HTMLButtonElement>(".js-install-slot").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1805,6 +1824,34 @@ function captureValue(event: Event): void {
   state.formValues[target.name] = target.value;
 }
 
+/** Condition selects redraw the form so the previous-km field can follow. */
+function bindConditionSelects(container: HTMLElement): void {
+  container.querySelectorAll<HTMLSelectElement>(".js-tire-condition").forEach((select) => {
+    select.addEventListener("change", () => {
+      state.formValues[select.name] = select.value;
+      redraw(container);
+    });
+  });
+  // «استفاده از کیلومتر فعلی» — same quick-fill as the services form.
+  container.querySelectorAll<HTMLButtonElement>(".js-use-current-km").forEach((button) => {
+    button.addEventListener("click", () => {
+      const dataset = store.get();
+      const vehicleId = resolveVehicleId();
+      const km = vehicleId
+        ? (dataset.vehicles.find((v) => v.id === vehicleId)?.currentOdometer ?? null)
+        : null;
+      if (km == null) return;
+      const input = container.querySelector<HTMLInputElement>(
+        "#tire-odometer, #tire-edit-odometer",
+      );
+      if (!input) return;
+      input.value = String(km);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  });
+}
+
 /** Disables a target position that another tire's select already uses. */
 function syncManualTargets(container: HTMLElement): void {
   const selects = Array.from(
@@ -1854,7 +1901,8 @@ function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
     createTire({
       vehicleId,
       brand,
-      model: String(data.get("model") ?? "").trim() || null,
+      // The install form no longer asks for a model; the field stays null.
+      model: null,
       dotCode: String(data.get("dotCode") ?? "").trim() || null,
       installationDate: String(data.get("installationDate") ?? todayIso()),
       installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
@@ -1898,7 +1946,7 @@ function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void 
     createTirePair({
       vehicleId,
       brand,
-      model: String(data.get("model") ?? "").trim() || null,
+      model: null,
       dotCode: String(data.get("dotCode") ?? "").trim() || null,
       installationDate: String(data.get("installationDate") ?? todayIso()),
       installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
@@ -1972,7 +2020,7 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
     oldTireId,
     newTire: {
       brand: String(data.get(`new-${oldTireId}-brand`) ?? "").trim(),
-      model: String(data.get(`new-${oldTireId}-model`) ?? "").trim() || null,
+      model: null,
       dotCode: String(data.get(`new-${oldTireId}-dot`) ?? "").trim() || null,
       purchasePrice: numberOrNull(data.get(`new-${oldTireId}-price`)),
       expectedLifespanKm:
@@ -2006,14 +2054,16 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
 
 function submitEdit(container: HTMLElement, form: HTMLFormElement): void {
   if (state.modal?.kind !== "edit") return;
+  const tireId = state.modal.tireId;
   const data = new FormData(form);
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
   try {
     updateTire({
-      tireId: state.modal.tireId,
+      tireId,
       brand,
-      model: String(data.get("model") ?? "").trim() || null,
+      // Model is not editable; keep whatever the tire already has.
+      model: store.get().tires.find((t) => t.id === tireId)?.model ?? null,
       dotCode: String(data.get("dotCode") ?? "").trim() || null,
       installationDate: String(data.get("installationDate") ?? todayIso()),
       installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,

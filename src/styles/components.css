@@ -3971,6 +3971,41 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   gap: var(--md-space-1);
 }
 
+/* Paired install summary: compact info box at the end of the form. */
+.tire-pair-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+  margin-top: var(--md-space-4);
+  padding: var(--md-space-3);
+  border-radius: var(--md-shape-medium);
+  background-color: var(--md-sys-color-surface-container-high);
+  font-size: var(--md-typescale-body-small);
+}
+
+.tire-pair-box__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--md-space-3);
+}
+
+.tire-pair-box__key {
+  color: var(--md-sys-color-on-surface-variant);
+  flex: none;
+}
+
+.tire-pair-box__value {
+  text-align: end;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tire-pair-box__warn {
+  margin: var(--md-space-1) 0 0;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
 .tire-replace-row {
   display: flex;
   align-items: center;
