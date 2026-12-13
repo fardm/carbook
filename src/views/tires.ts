@@ -75,8 +75,6 @@ interface TiresViewState {
   reminderNotice: string;
   /** Install form mode: one tire or two identical tires of one axle. */
   installMode: "single" | "pair";
-  /** Axle chosen in the paired install form. */
-  pairAxle: TireAxle;
   /** Vehicle picker popover is open (same pattern as the services page). */
   vehicleMenuOpen: boolean;
 }
@@ -90,7 +88,6 @@ const state: TiresViewState = {
   replaceSelection: [],
   reminderNotice: "",
   installMode: "single",
-  pairAxle: "front",
   vehicleMenuOpen: false,
 };
 
@@ -125,7 +122,6 @@ export function renderTires(container: HTMLElement): () => void {
   state.reminderNotice = "";
   state.vehicleMenuOpen = false;
   state.installMode = "single";
-  state.pairAxle = "front";
   const draw = (): void => {
     container.innerHTML = tiresViewHtml();
     bind(container);
@@ -200,10 +196,6 @@ function listFabHtml(tireId: string | null): string {
         aria-label="${t("tires.replace")}">
         <span data-icon="repeat"></span><span class="tire-fab__label">${t("tires.replace")}</span>
       </button>
-      <button type="button" class="btn btn--filled js-add-tire" ${hasVehicle ? "" : "disabled"}
-        aria-label="${t("tires.addTire")}">
-        <span data-icon="plus"></span><span class="tire-fab__label">${t("tires.addTire")}</span>
-      </button>
     </div>
   `;
 }
@@ -262,9 +254,6 @@ function tiresListHtml(): string {
           </button>
           <button type="button" class="btn btn--secondary js-replace">
             <span data-icon="repeat"></span>${t("tires.replace")}
-          </button>
-          <button type="button" class="btn btn--filled js-add-tire">
-            <span data-icon="plus"></span>${t("tires.addTire")}
           </button>
         </div>
       </div>
@@ -781,8 +770,15 @@ function activeTireAt(
   );
 }
 
+/** The axle that owns a wheel position; the spare has none. */
+function axleOf(position: TirePosition | null | undefined): TireAxle | null {
+  if (position === "front_left" || position === "front_right") return "front";
+  if (position === "rear_left" || position === "rear_right") return "rear";
+  return null;
+}
+
 /** Segmented choice between ثبت تکی and ثبت جفتی inside one form. */
-function installModeHtml(pairMode: boolean): string {
+function installModeHtml(pairMode: boolean, allowPair: boolean): string {
   const option = (value: "single" | "pair", labelKey: MessageKey): string => `
     <label class="tire-pattern">
       <input type="radio" name="installMode" value="${value}" ${
@@ -795,7 +791,7 @@ function installModeHtml(pairMode: boolean): string {
       <span class="field__label">${t("tires.installMode")}</span>
       <div class="tire-patterns">
         ${option("single", "tires.installModeSingle")}
-        ${option("pair", "tires.installModePair")}
+        ${allowPair ? option("pair", "tires.installModePair") : ""}
       </div>
     </div>
   `;
@@ -809,23 +805,19 @@ function installModeHtml(pairMode: boolean): string {
 function pairAxleHtml(
   dataset: ReturnType<typeof store.get>,
   vehicleId: string | null,
+  axle: TireAxle,
 ): string {
-  const axle = state.pairAxle;
   const occupants = AXLE_POSITIONS[axle].map((position) => ({
     position,
     tire: activeTireAt(dataset, vehicleId, position),
   }));
   const occupied = occupants.filter((entry) => entry.tire != null);
   return `
-    <div class="field">
-      <label class="field__label" for="tire-pair-axle">${t("tires.pairAxle")}</label>
-      <select class="field__input js-pair-axle" id="tire-pair-axle" name="axle">
-        <option value="front" ${axle === "front" ? "selected" : ""}>${t("tires.axleFront")}</option>
-        <option value="rear" ${axle === "rear" ? "selected" : ""}>${t("tires.axleRear")}</option>
-      </select>
-    </div>
     <div class="field tire-pair-preview">
       <span class="field__label">${t("tires.pairPositions")}</span>
+      <p class="field__hint">${t("tires.pairAxle")}: ${
+        axle === "front" ? t("tires.axleFront") : t("tires.axleRear")
+      } — ${t("tires.pairAutoAxis")}</p>
       <ul class="tire-preview">
         ${occupants
           .map((entry) => {
@@ -861,14 +853,12 @@ function installModalHtml(): string {
   const vehicle = dataset.vehicles.find((v) => v.id === vehicleId);
   const position =
     state.modal?.kind === "install" ? state.modal.position : "front_left";
-  const pairMode = state.installMode === "pair";
+  const axle = axleOf(position);
+  // Paired install needs an axle; the spare has none, so only single mode there.
+  const pairMode = state.installMode === "pair" && axle != null;
   const freePositions = ALL_TIRE_POSITIONS.filter(
     (pos) => activeTireAt(dataset, vehicleId, pos) == null,
   );
-  // Single mode needs one free position. Paired mode can replace the tires of
-  // the chosen axle, so it always stays available — the mode selector stays
-  // visible either way.
-  const singleBlocked = !pairMode && freePositions.length === 0;
   const selected = freePositions.includes(position) ? position : freePositions[0];
   return `
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.installTitle")}">
@@ -876,7 +866,7 @@ function installModalHtml(): string {
         <div class="form__title">${t("tires.installTitle")}</div>
         <p class="tire-muted">${t("tires.installHint")}</p>
         ${errorHtml()}
-        ${installModeHtml(pairMode)}
+        ${installModeHtml(pairMode, axle != null)}
         <div class="form__grid">
           <div class="field">
             <label class="field__label" for="tire-brand">${t("tires.brand")}</label>
@@ -912,11 +902,8 @@ function installModalHtml(): string {
             <p class="field__hint">${t("tires.previousKmHint")}</p>
           </div>
           ${
-            pairMode
-              ? pairAxleHtml(dataset, vehicleId)
-              : singleBlocked
-                ? `<div class="box box--warn"><span data-icon="triangle-alert"></span>
-                     <span>${t("tires.errorGeneric")}</span></div>`
+            pairMode && axle != null
+              ? pairAxleHtml(dataset, vehicleId, axle)
               : `<div class="field">
                    <label class="field__label" for="tire-position">${t("tires.position")}</label>
                    <select class="field__input" id="tire-position" name="position">
@@ -975,9 +962,9 @@ function installModalHtml(): string {
         </div>
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--filled" ${singleBlocked ? "disabled" : ""}>${
-            pairMode ? t("tires.submitPair") : t("tires.addTire")
-          }</button>
+                      <button type="submit" class="btn btn--filled">${
+              pairMode ? t("tires.submitPair") : t("tires.addTire")
+            }</button>
         </div>
       </form>
     </div>
@@ -1621,16 +1608,11 @@ function isFreePosition(
 /* ------------------------------------------------------------------------- */
 
 function bind(container: HTMLElement): void {
-  container.querySelectorAll<HTMLButtonElement>(".js-add-tire").forEach((button) => {
-    button.addEventListener("click", () => {
-      closeForm();
-      state.modal = { kind: "install", position: "front_left" };
-      redraw(container);
-    });
-  });
+  // A tire can only be added by clicking an empty slot in the schematic.
   container.querySelectorAll<HTMLButtonElement>(".js-install-slot").forEach((button) => {
     button.addEventListener("click", () => {
       closeForm();
+      state.installMode = "single";
       state.modal = {
         kind: "install",
         position: (button.dataset.position as TirePosition) ?? "front_left",
@@ -1740,12 +1722,6 @@ function bind(container: HTMLElement): void {
       state.error = "";
       redraw(container);
     });
-  });
-  container.querySelector<HTMLSelectElement>(".js-pair-axle")?.addEventListener("change", (event) => {
-    state.pairAxle =
-      (event.target as HTMLSelectElement).value === "rear" ? "rear" : "front";
-    state.error = "";
-    redraw(container);
   });
   const pairTotalInput = container.querySelector<HTMLInputElement>(".js-pair-total");
   if (pairTotalInput) {
@@ -1906,7 +1882,10 @@ function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void 
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
 
-  const positions = [...AXLE_POSITIONS[state.pairAxle]];
+  const axle =
+    state.modal?.kind === "install" ? axleOf(state.modal.position) : null;
+  if (axle == null) return fail(container, t("tires.errorGeneric"));
+  const positions = [...AXLE_POSITIONS[axle]];
   const dataset = store.get();
   const occupied = positions.some(
     (position) => activeTireAt(dataset, vehicleId, position) != null,
