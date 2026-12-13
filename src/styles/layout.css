@@ -175,6 +175,16 @@
   border-radius: var(--md-shape-medium);
 }
 
+/* «بیشتر» trigger: a mobile-only bottom-bar entry, hidden on desktop.
+ * It is last in the list so it sits at the LEFT end of the RTL bottom bar. */
+.nav__item--more {
+  display: none;
+  font-family: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
 /* --- Bottom navigation (mobile only) --- */
 @media (max-width: 899.98px) {
   .nav {
@@ -194,6 +204,18 @@
     flex-direction: row;
     justify-content: space-around;
     align-items: stretch;
+  }
+
+  /* Bottom bar keeps four entries: خودروها، سرویس‌ها، یادآوری‌ها and بیشتر.
+   * The other routes live in the بیشتر drawer on mobile. */
+  .nav .nav__list .nav__item[data-route="tires"],
+  .nav .nav__list .nav__item[data-route="settings"],
+  .nav .nav__list .nav__item--account {
+    display: none;
+  }
+
+  .nav__list .nav__item--more {
+    display: flex;
   }
 
   .nav__item {
@@ -309,5 +331,112 @@
   .app-content {
     grid-area: content;
     padding-bottom: var(--md-space-6);
+  }
+}
+/* ------------------------------------------------------------------------- */
+/* Mobile «بیشتر» drawer                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* Full-screen layer: scrim + panel anchored to the physical LEFT side. */
+.nav-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 70; /* above the bottom bar (20) and the content */
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0s linear var(--md-motion-duration-medium);
+}
+
+.nav-drawer--open {
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+.nav-drawer__scrim {
+  position: absolute;
+  inset: 0;
+  background-color: color-mix(in srgb, var(--md-sys-color-scrim) 45%, transparent);
+}
+
+.nav-drawer__panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(84vw, 320px);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--md-sys-color-surface-container);
+  border-right: 1px solid var(--md-sys-color-outline-variant);
+  padding: var(--md-space-3);
+  padding-bottom: calc(var(--md-space-3) + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  transform: translateX(-100%);
+  transition: transform var(--md-motion-duration-medium, 220ms)
+    var(--md-motion-easing, ease-out);
+}
+
+.nav-drawer--open .nav-drawer__panel {
+  transform: translateX(0);
+}
+
+.nav-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-2);
+  padding: var(--md-space-1) var(--md-space-2) var(--md-space-3);
+  margin-bottom: var(--md-space-2);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.nav-drawer__title {
+  font-size: var(--md-typescale-title-medium);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.nav-drawer__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+}
+
+/* Drawer entries look like the desktop sidebar rows, not the bottom bar tabs. */
+.nav-drawer__list .nav__item {
+  flex: 0 0 auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--md-space-3);
+  min-height: 48px;
+  padding-inline: var(--md-space-3);
+  border-radius: var(--md-shape-large);
+  font-size: var(--md-typescale-body-medium);
+}
+
+.nav-drawer__list .nav__item svg {
+  flex: none;
+}
+
+.nav-drawer__list .nav__item[aria-current="page"] {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+/* The bottom-bar top indicator belongs to the tabs, not to drawer rows. */
+.nav-drawer__list .nav__item[aria-current="page"]::before {
+  display: none;
+}
+
+.nav-drawer__list .nav__item:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+}
+
+/* Desktop keeps the sidebar untouched: no drawer there. */
+@media (min-width: 900px) {
+  .nav-drawer {
+    display: none;
   }
 }

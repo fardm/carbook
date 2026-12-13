@@ -11,6 +11,7 @@ import {
   onNavAccountClicked,
   closeAccountModal,
 } from "./ui/account";
+import { mountNavDrawer, openNavDrawer } from "./ui/nav-drawer";
 import { auth } from "./supabase/auth";
 import { initializeDataSource } from "./supabase/data-source";
 import { renderView } from "./views";
@@ -55,9 +56,17 @@ function renderNav(): void {
         )
         .join("")}
       ${navAccountItemHtml()}
+      <button type="button" class="nav__item nav__item--more js-nav-more"
+        aria-label="${t("nav.more")}">
+        <span data-icon="more-horizontal"></span>
+        <span>${t("nav.more")}</span>
+      </button>
     </div>
   `;
   applyIcons();
+  // Mobile-only slide-in menu with the full navigation list (no-op on desktop,
+  // where CSS hides it).
+  mountNavDrawer();
 }
 
 /** Fills the mobile header and desktop sidebar brand (main title +
@@ -75,9 +84,23 @@ function setAppTitles(): void {
   }
 }
 
+/**
+ * Routes that moved into the mobile «بیشتر» drawer. On the bottom bar their
+ * entry is hidden, so the بیشتر button carries the active state instead.
+ */
+const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["tires", "settings", "account"];
+
 function setActiveNav(routeId: RouteId): void {
   document.querySelectorAll<HTMLElement>(".nav__item").forEach((item) => {
     if (item.dataset.route === routeId) {
+      item.setAttribute("aria-current", "page");
+    } else {
+      item.removeAttribute("aria-current");
+    }
+  });
+  // The بیشتر button stands in for the routes that live in the drawer.
+  document.querySelectorAll<HTMLElement>(".js-nav-more").forEach((item) => {
+    if (DRAWER_ONLY_ROUTES.includes(routeId)) {
       item.setAttribute("aria-current", "page");
     } else {
       item.removeAttribute("aria-current");
@@ -110,6 +133,8 @@ function refreshNavAccountItem(): void {
   if (!accountItem) return;
   accountItem.outerHTML = navAccountItemHtml();
   applyIcons();
+  // The drawer shows the same account entry; refresh its label too.
+  mountNavDrawer();
 }
 
 /** Wires the account nav button: authenticated → Account page, guest →
@@ -122,6 +147,9 @@ function bindNavAccount(): void {
     if (!target) return;
     if (target.closest(".js-nav-account")) {
       onNavAccountClicked();
+    }
+    if (target.closest(".js-nav-more")) {
+      openNavDrawer();
     }
   });
 }

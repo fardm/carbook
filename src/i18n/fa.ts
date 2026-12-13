@@ -17,6 +17,7 @@ export const fa = {
     settings: "تنظیمات",
     account: "حساب کاربری",
     accountGuest: "ورود | ثبت‌نام",
+    more: "بیشتر",
   },
   account: {
     title: "حساب کاربری",
