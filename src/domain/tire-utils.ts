@@ -13,6 +13,8 @@ import type {
   CurrentTirePositions,
   Tire,
   TireCondition,
+  TireEvent,
+  TireEventItem,
   TireHealth,
   TirePosition,
   TirePositionAssignment,
@@ -83,25 +85,107 @@ export function normalizePreviousKilometers(
 }
 
 /**
+ * Kilometers a tire REALLY traveled: the sum of every interval in which it sat
+ * on a wheel (never in the spare slot and never inactive), read from its own
+ * event history, plus the earlier kilometers of a used tire.
+ *
+ * A spare collects no kilometers while the vehicle odometer grows; a move
+ * between wheels keeps all earlier kilometers, and a re-installation adds a
+ * new interval on top of the old total.
+ */
+export function tireMileageKm(
+  tire: Tire,
+  eventItems: readonly TireEventItem[],
+  events: readonly TireEvent[],
+  currentOdometer: number | null,
+): number {
+  const eventById = new Map(events.map((event) => [event.id, event]));
+  const ownItems = eventItems
+    .filter((item) => item.tireId === tire.id)
+    .map((item) => ({ item, event: eventById.get(item.tireEventId) }))
+    .filter((entry): entry is { item: TireEventItem; event: TireEvent } => entry.event != null)
+    .sort((a, b) =>
+      a.event.eventDate === b.event.eventDate
+        ? a.event.createdAt < b.event.createdAt
+          ? -1
+          : 1
+        : a.event.eventDate < b.event.eventDate
+          ? -1
+          : 1,
+    );
+
+  let traveled = 0;
+  let mountedAtOdometer: number | null = null;
+
+  for (const { item, event } of ownItems) {
+    // Close the open wheel interval at this event's odometer.
+    if (mountedAtOdometer != null) {
+      traveled += Math.max(0, event.odometerAtEvent - mountedAtOdometer);
+      mountedAtOdometer = null;
+    }
+    // A wheel position that is not being retired opens a new interval.
+    const onWheel = item.toPosition != null && item.toPosition !== "spare";
+    if (onWheel && item.newStatus !== "inactive") {
+      mountedAtOdometer = event.odometerAtEvent;
+    }
+  }
+
+  // Still on a wheel: the distance from the last event to today's odometer.
+  if (mountedAtOdometer != null && currentOdometer != null) {
+    traveled += Math.max(0, currentOdometer - mountedAtOdometer);
+  }
+
+  return Math.round(traveled) + Math.max(0, tire.previousKilometers ?? 0);
+}
+
+/** Four-digit DOT code: week (01-53) + year (last two digits). */
+const DOT_CODE_PATTERN = /^(\d{2})(\d{2})$/;
+
+/**
+ * Production date of a tire as "yyyy-mm-dd", read from its DOT code when the
+ * code is a valid week/year value; null otherwise. The date is the first day
+ * of the production week, so it is an estimate (DOT stores week, not day).
+ */
+export function tireProductionDate(tire: Tire): string | null {
+  const match = tire.dotCode ? DOT_CODE_PATTERN.exec(tire.dotCode.trim()) : null;
+  if (!match) return null;
+  const week = Number(match[1]);
+  const year = 2000 + Number(match[2]);
+  if (week < 1 || week > 53) return null;
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  // Monday of ISO week 01, then step forward whole weeks.
+  const weekday = (jan4.getUTCDay() + 6) % 7;
+  const weekOneMonday = jan4.getTime() - weekday * 86_400_000;
+  const date = new Date(weekOneMonday + (week - 1) * 7 * 86_400_000);
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${month}-${day}`;
+}
+
+/**
  * Calculates usage and health for one tire.
  *
- * @param currentOdometer Current vehicle odometer, null when unknown.
+ * Health is the WORSE of two estimates, both kept at 100% at the start:
+ * - distance: kilometers the tire really traveled vs its expected life in km;
+ * - time: age in months vs the expected calendar life in months.
+ * Both are software estimates, never a safety assessment.
+ *
+ * @param kilometersUsed Kilometers the tire really traveled (see tireMileageKm).
  * @param expectedLifespanKm Expected life in km.
  * @param currentDate "yyyy-mm-dd" for deterministic tests.
  * @param timeLifespanMonths Expected calendar life in months.
+ * @param ageStartIso Production date, or the installation date when unknown.
  */
 export function calculateTireHealth(
   tire: Tire,
-  currentOdometer: number | null,
+  kilometersUsed: number,
   expectedLifespanKm: number = DEFAULT_TIRE_LIFESPAN_KM,
   currentDate: string = todayIso(),
   timeLifespanMonths: number | null = DEFAULT_TIRE_LIFESPAN_MONTHS,
+  ageStartIso: string = tire.installationDate,
 ): TireHealth {
   const previousKilometers = Math.max(0, tire.previousKilometers ?? 0);
-  const kilometersUsed =
-    previousKilometers +
-    (currentOdometer != null ? Math.max(0, currentOdometer - tire.installationOdometer) : 0);
-
+  const used = Math.max(0, kilometersUsed);
   let healthByDistance = 100;
   let estimatedRemainingKm: number | null = null;
   let suggestedReplacementOdometer: number | null = null;
@@ -109,9 +193,9 @@ export function calculateTireHealth(
   if (expectedLifespanKm > 0) {
     healthByDistance = Math.max(
       0,
-      Math.min(100, ((expectedLifespanKm - kilometersUsed) / expectedLifespanKm) * 100),
+      Math.min(100, ((expectedLifespanKm - used) / expectedLifespanKm) * 100),
     );
-    estimatedRemainingKm = Math.max(0, expectedLifespanKm - kilometersUsed);
+    estimatedRemainingKm = Math.max(0, expectedLifespanKm - used);
     // The odometer at which THIS tire reaches its lifespan: earlier kilometers
     // of a used tire shorten the distance left on the vehicle.
     suggestedReplacementOdometer =
@@ -122,7 +206,7 @@ export function calculateTireHealth(
   let suggestedReplacementDate: string | null = null;
 
   if (timeLifespanMonths != null && timeLifespanMonths > 0) {
-    const monthsUsed = monthsBetween(tire.installationDate, currentDate);
+    const monthsUsed = monthsBetween(ageStartIso, currentDate);
     healthByTime = Math.max(
       0,
       Math.min(100, ((timeLifespanMonths - monthsUsed) / timeLifespanMonths) * 100),

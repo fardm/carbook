@@ -3552,7 +3552,9 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 .tire-car__body {
   position: relative;
   width: min(100%, 420px);
-  aspect-ratio: 3 / 4;
+  /* Tall enough that the taller info cards (five lines) never overlap the
+   * spare card in the trunk, on any width. */
+  aspect-ratio: 3 / 4.3;
   background: var(--md-sys-color-surface-container);
   border: 2px solid var(--md-sys-color-outline-variant);
   border-radius: 48px 48px 36px 36px;
@@ -3703,18 +3705,35 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   overflow-wrap: anywhere;
 }
 
-.tire-slot__id {
+/* Every tire card — wheels and spare — uses the same stack:
+ * position, name, age, mileage, then health value above its bar. */
+.tire-slot__age,
+.tire-slot__mileage {
   font-size: var(--md-typescale-label-small);
-  color: var(--md-sys-color-on-surface-variant);
-  direction: ltr;
-  text-align: start;
+  line-height: 1.3;
 }
 
-.tire-slot__meta {
+.tire-slot__age {
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tire-slot__health {
   display: flex;
-  justify-content: space-between;
-  gap: var(--md-space-1);
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.tire-slot__health-value {
   font-size: var(--md-typescale-label-small);
+  font-weight: 600;
+}
+
+/* Software-estimate note under the detail health cards. */
+.tire-health-note {
+  margin: var(--md-space-3) 0 0;
+  font-size: var(--md-typescale-label-small);
+  line-height: 1.6;
 }
 
 .tire-slot__empty {

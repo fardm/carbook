@@ -161,6 +161,8 @@ export interface TireCalculation extends TireHealth {
   /** Lifespan used for this calculation (the tire's own value or default). */
   expectedLifespanKm: number;
   ageInMonths: number;
+  /** True when the age is counted from the DOT production date. */
+  ageFromProduction: boolean;
   isSpare: boolean;
   isOnVehicle: boolean;
 }

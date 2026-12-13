@@ -11,11 +11,13 @@ import {
   replaceTires,
   rotateTires,
   tireHistory,
+  tireUsageKm,
   vehicleTireHistory,
 } from "../src/domain/tire-calculations";
 import {
   getCurrentTirePositions,
   positionChangeLabel,
+  tireProductionDate,
 } from "../src/domain/tire-utils";
 import type { TirePosition } from "../src/domain/tire-types";
 import { buildExport, serializeExport, validateImportText } from "../src/persistence/import-export";
@@ -664,6 +666,97 @@ describe("reminders linked to tires", () => {
     expect(data.reminders[0].tireId).toBeNull();
     expect(data.reminders[0].enabled).toBe(false);
     expect(data.reminders[1].tireId).toBe(fr);
+  });
+});
+
+describe("spare tire indicators", () => {
+  it("1 — a spare collects no mileage while the vehicle odometer grows", () => {
+    const data = dataset(40_000);
+    const spare = install(data, "spare", "Spare", 10_000).tire;
+
+    const usage = tireUsageKm(data, spare, 40_000);
+    expect(usage).toBe(0);
+    expect(
+      calculateTire(spare, { currentOdometer: 40_000 }, "2026-12-13", undefined, usage)
+        .kilometersUsed,
+    ).toBe(0);
+  });
+
+  it("2 — age counts from the DOT production date and lowers health over time", () => {
+    const data = dataset(10_000);
+    const spare = install(data, "spare", "Spare", 10_000).tire;
+    expect(spare.dotCode).toBe("3224");
+    expect(tireProductionDate(spare)).toBe("2024-08-05");
+
+    const calc = calculateTire(
+      spare,
+      { currentOdometer: 10_000 },
+      "2026-12-13",
+      undefined,
+      tireUsageKm(data, spare, 10_000),
+    );
+    expect(calc.ageInMonths).toBe(28);
+    expect(calc.ageFromProduction).toBe(true);
+    // Time factor only: 28 of 60 months used → 53%.
+    expect(calc.healthPercentage).toBe(53);
+  });
+
+  it("3 — an installed spare gains mileage after it covers distance", () => {
+    const data = dataset(10_000);
+    const spare = install(data, "spare", "Spare", 10_000).tire;
+
+    moveTire(data, {
+      tireId: spare.id,
+      toPosition: "front_left",
+      eventDate: "2026-05-01",
+      odometerAtEvent: 20_000,
+      notes: "",
+    });
+
+    expect(tireUsageKm(data, spare, 40_000)).toBe(20_000);
+  });
+
+  it("4 — moving back to the spare keeps the mileage and stops counting", () => {
+    const data = dataset(10_000);
+    const spare = install(data, "spare", "Spare", 10_000).tire;
+
+    moveTire(data, {
+      tireId: spare.id,
+      toPosition: "front_left",
+      eventDate: "2026-05-01",
+      odometerAtEvent: 20_000,
+      notes: "",
+    });
+    moveTire(data, {
+      tireId: spare.id,
+      toPosition: "spare",
+      eventDate: "2026-07-01",
+      odometerAtEvent: 50_000,
+      notes: "",
+    });
+
+    expect(tireUsageKm(data, spare, 50_000)).toBe(30_000);
+    // The vehicle drives on without this tire: usage must not grow.
+    expect(tireUsageKm(data, spare, 80_000)).toBe(30_000);
+  });
+
+  it("5 — earlier kilometers of a used tire stay in the total", () => {
+    const data = dataset(40_000);
+    const used = installTire(data, {
+      vehicleId: VEHICLE_ID,
+      brand: "Used",
+      model: null,
+      dotCode: "3224",
+      installationDate: "2026-01-01",
+      installationOdometer: 10_000,
+      purchasePrice: null,
+      condition: "used",
+      previousKilometers: 15_000,
+      position: "front_left",
+      notes: "",
+    }).tire;
+
+    expect(tireUsageKm(data, used, 40_000)).toBe(45_000);
   });
 });
 

@@ -11,6 +11,15 @@ export const en = {
     priceHint: "Amount paid for this tire.",
     reminder: "Reminder",
     operations: "Actions",
+    mileage: "Mileage",
+    age: "Age",
+    ageAnd: "and",
+    includesPrevious: "Includes earlier mileage of",
+    realMileageHint: "Distance this tire really covered",
+    ageFromProduction: "From production date",
+    ageFromInstallation: "From installation date (no production date)",
+    healthEstimateNote:
+      "The health percentage is a software estimate from mileage and age, not a safety assessment. Check the tire by eye.",
   },
   catalog: {
     engineOil: "Engine Oil",

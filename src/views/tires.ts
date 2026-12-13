@@ -1,5 +1,5 @@
 import { todayIso } from "../domain/calendar";
-import { calculateTire, tireHistory } from "../domain/tire-calculations";
+import { calculateTire, tireHistory, tireUsageKm } from "../domain/tire-calculations";
 import type {
   RotationPattern,
   Tire,
@@ -16,6 +16,7 @@ import {
   DEFAULT_TIRE_LIFESPAN_KM,
   getTirePositionDisplayName,
   positionChangeLabel,
+  tireProductionDate,
   type TireAxle,
 } from "../domain/tire-utils";
 import { t, type MessageKey } from "../i18n";
@@ -431,21 +432,30 @@ function tireSlotHtml(
       </button>
     `;
   }
-  const calc = calculateTire(tire, vehicle);
+  const calc = calculateTire(
+    tire,
+    vehicle,
+    undefined,
+    undefined,
+    tireUsageKm(store.get(), tire, vehicle.currentOdometer),
+  );
   const name = `${tire.brand}${tire.model ? ` ${tire.model}` : ""}`;
+  const ageText = tireAgeText(calc.ageInMonths);
   return `
     <button type="button" class="tire-slot tire-slot--${calc.healthStatus} js-open-tire"
       data-id="${escHtml(tire.id)}" aria-label="${label} — ${escHtml(name)}">
       <span class="tire-slot__position">${label}</span>
       <span class="tire-slot__brand">${escHtml(name)}</span>
-      ${tire.dotCode ? `<span class="tire-slot__id">${escHtml(tire.dotCode)}</span>` : ""}
-      <span class="tire-slot__meta">
-        <span>${faNum(calc.healthPercentage)}٪</span>
-        <span>${faNum(calc.kilometersUsed)} ${t("tires.kmUnit")}</span>
-      </span>
-      <span class="tire-health-bar" aria-hidden="true">
-        <span class="tire-health-bar__fill tire-health-bar__fill--${calc.healthStatus}"
-          style="width:${calc.healthPercentage}%"></span>
+      <span class="tire-slot__age">${t("tires.age")}: ${ageText}</span>
+      <span class="tire-slot__mileage">${faNum(calc.kilometersUsed)} ${t(
+        "tires.kmUnit",
+      )}</span>
+      <span class="tire-slot__health">
+        <span class="tire-slot__health-value">${faNum(calc.healthPercentage)}٪</span>
+        <span class="tire-health-bar" aria-hidden="true">
+          <span class="tire-health-bar__fill tire-health-bar__fill--${calc.healthStatus}"
+            style="width:${calc.healthPercentage}%"></span>
+        </span>
       </span>
     </button>
   `;
@@ -528,9 +538,16 @@ function tireDetailHtml(tireId: string): string {
   const vehicle = dataset.vehicles.find((v) => v.id === tire.vehicleId);
   // Keep the list page on this tire's vehicle when the user goes back.
   state.vehicleId = tire.vehicleId;
-  const calc = calculateTire(tire, vehicle ?? { currentOdometer: null });
+  const calc = calculateTire(
+    tire,
+    vehicle ?? { currentOdometer: null },
+    undefined,
+    undefined,
+    tireUsageKm(dataset, tire, vehicle?.currentOdometer ?? null),
+  );
   const history = tireHistory(dataset, tire.id);
   const open = state.detailMenuOpen;
+  const ageText = tireAgeText(calc.ageInMonths);
 
   return `
     <div class="detail-topbar">
@@ -583,34 +600,33 @@ function tireDetailHtml(tireId: string): string {
           )} ${t("tires.usage")}</div>
         </article>
         <article class="status-card">
-          <span class="status-card__icon" data-icon="calendar" aria-hidden="true"></span>
-          <h3 class="status-card__title">${t("tires.suggestedDate")}</h3>
-          <div class="status-card__value">${
-            calc.suggestedReplacementDate
-              ? formatDate(calc.suggestedReplacementDate)
-              : t("maintenance.detail.notRecorded")
+          <span class="status-card__icon" data-icon="gauge" aria-hidden="true"></span>
+          <h3 class="status-card__title">${t("tires.mileage")}</h3>
+          <div class="status-card__value">${faNum(calc.kilometersUsed)}<small class="status-card__unit">${t(
+            "tires.kmUnit",
+          )}</small></div>
+          <div class="status-card__secondary">${
+            tire.condition === "used" && tire.previousKilometers != null
+              ? `${t("tires.includesPrevious")} ${faNum(tire.previousKilometers)} ${t(
+                  "tires.kmUnit",
+                )}`
+              : t("tires.realMileageHint")
           }</div>
-          <div class="status-card__secondary">${t("tires.installedAt")}: ${formatDate(
-            tire.installationDate,
-          )}</div>
         </article>
         <article class="status-card">
-          <span class="status-card__icon" data-icon="gauge" aria-hidden="true"></span>
-          <h3 class="status-card__title">${t("tires.suggestedOdometer")}</h3>
-          <div class="status-card__value">${
-            calc.suggestedReplacementOdometer != null
-              ? `${faNum(calc.suggestedReplacementOdometer)}<small class="status-card__unit">${t(
-                  "tires.kmUnit",
-                )}</small>`
-              : t("maintenance.detail.notRecorded")
-          }</div>
+          <span class="status-card__icon" data-icon="calendar" aria-hidden="true"></span>
+          <h3 class="status-card__title">${t("tires.age")}</h3>
+          <div class="status-card__value">${ageText}</div>
           <div class="status-card__secondary">${
-            calc.estimatedRemainingKm != null
-              ? `${faNum(calc.estimatedRemainingKm)} ${t("tires.kmUnit")} ${t("tires.remainingLife")}`
-              : "—"
+            calc.ageFromProduction
+              ? `${t("tires.ageFromProduction")} (${formatDate(
+                  tireProductionDate(tire) ?? tire.installationDate,
+                )})`
+              : `${t("tires.ageFromInstallation")} (${formatDate(tire.installationDate)})`
           }</div>
         </article>
       </div>
+      <p class="tire-muted tire-health-note">${t("tires.healthEstimateNote")}</p>
     </section>
 
     <section class="card">
@@ -751,6 +767,18 @@ function activeTireAt(
         tire.currentPosition === position,
     ) ?? null
   );
+}
+
+/** "۲ سال و ۶ ماه" style age text from whole months. */
+function tireAgeText(months: number): string {
+  const safe = Math.max(0, Math.round(months));
+  const years = Math.floor(safe / 12);
+  const rest = safe % 12;
+  const yearsText = `${faNum(years)} ${t("maintenance.yearsUnit")}`;
+  const monthsText = `${faNum(rest)} ${t("maintenance.monthsUnit")}`;
+  if (years === 0) return monthsText;
+  if (rest === 0) return yearsText;
+  return `${yearsText} ${t("tires.ageAnd")} ${monthsText}`;
 }
 
 /** The axle that owns a wheel position; the spare has none. */

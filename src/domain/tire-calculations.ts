@@ -34,6 +34,8 @@ import {
   monthsBetween,
   normalizeCondition,
   normalizePreviousKilometers,
+  tireMileageKm,
+  tireProductionDate,
   validatePositionAssignments,
 } from "./tire-utils";
 
@@ -41,25 +43,57 @@ import {
 /* Calculation                                                               */
 /* ------------------------------------------------------------------------- */
 
+/**
+ * Kilometers one tire really traveled: its own wheel intervals from the
+ * dataset history plus the earlier kilometers of a used tire. This is the
+ * single usage source for every tire, spare included.
+ */
+export function tireUsageKm(
+  dataset: Dataset,
+  tire: Tire,
+  currentOdometer: number | null,
+): number {
+  return tireMileageKm(tire, dataset.tireEventItems, dataset.tireEvents, currentOdometer);
+}
+
+/**
+ * Calculates usage, age and health for one tire.
+ *
+ * @param usageKilometers Real traveled kilometers (tireUsageKm). When omitted,
+ * the legacy estimate (odometer − first installation odometer) is used.
+ */
 export function calculateTire(
   tire: Tire,
   vehicle: Pick<Vehicle, "currentOdometer">,
   currentDate: string = todayIso(),
   expectedLifespanKm?: number,
+  usageKilometers?: number | null,
 ): TireCalculation {
   const lifespan = normalizeLifespan(expectedLifespanKm ?? tire.expectedLifespanKm);
+  const kilometersUsed =
+    usageKilometers ??
+    Math.max(0, tire.previousKilometers ?? 0) +
+      (vehicle.currentOdometer != null
+        ? Math.max(0, vehicle.currentOdometer - tire.installationOdometer)
+        : 0);
+  // A tire ages from its production date when the DOT code carries one; the
+  // installation date is the fallback (older rows without a usable code).
+  const productionDate = tireProductionDate(tire);
+  const ageStart = productionDate ?? tire.installationDate;
   const health = calculateTireHealth(
     tire,
-    vehicle.currentOdometer,
+    kilometersUsed,
     lifespan,
     currentDate,
     DEFAULT_TIRE_LIFESPAN_MONTHS,
+    ageStart,
   );
   return {
     ...health,
     tire,
     expectedLifespanKm: lifespan,
-    ageInMonths: monthsBetween(tire.installationDate, currentDate),
+    ageInMonths: monthsBetween(ageStart, currentDate),
+    ageFromProduction: productionDate != null,
     isSpare: tire.currentPosition === "spare",
     isOnVehicle: tire.currentPosition !== "spare",
   };
@@ -97,7 +131,13 @@ export function calculateTireSetSummary(
   );
   const positions = getCurrentTirePositions(dataset.tires, vehicleId);
   const calculations = active.map((tire) =>
-    calculateTire(tire, { currentOdometer: vehicle?.currentOdometer ?? null }, currentDate),
+    calculateTire(
+      tire,
+      { currentOdometer: vehicle?.currentOdometer ?? null },
+      currentDate,
+      undefined,
+      tireUsageKm(dataset, tire, vehicle?.currentOdometer ?? null),
+    ),
   );
 
   const averageHealth =

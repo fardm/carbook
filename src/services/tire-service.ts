@@ -30,6 +30,7 @@ import {
   resolveRotationAssignments,
   rotateTires,
   tireHistory,
+  tireUsageKm,
   vehicleTireHistory,
   type EditTireParams,
   type InstallTirePairParams,
@@ -66,7 +67,8 @@ export function getTireCalculation(tireId: string): TireCalculation | null {
   const tire = dataset.tires.find((candidate) => candidate.id === tireId);
   if (!tire) return null;
   const vehicle = dataset.vehicles.find((candidate) => candidate.id === tire.vehicleId);
-  return calculateTire(tire, vehicle ?? { currentOdometer: null });
+  const odometer = vehicle?.currentOdometer ?? null;
+  return calculateTire(tire, vehicle ?? { currentOdometer: null }, undefined, undefined, tireUsageKm(dataset, tire, odometer));
 }
 
 export function getTireHistory(tireId: string) {
@@ -312,7 +314,14 @@ export function createTireReminder(
   const tire = dataset.tires.find((candidate) => candidate.id === tireId);
   if (!tire || tire.status !== "active") throw new Error("لاستیک فعال یافت نشد");
   const vehicle = dataset.vehicles.find((candidate) => candidate.id === tire.vehicleId);
-  const calculation = calculateTire(tire, vehicle ?? { currentOdometer: null });
+  const odometer = vehicle?.currentOdometer ?? null;
+  const calculation = calculateTire(
+    tire,
+    vehicle ?? { currentOdometer: null },
+    undefined,
+    undefined,
+    tireUsageKm(dataset, tire, odometer),
+  );
   const now = new Date().toISOString();
 
   store.update((draft) => {
