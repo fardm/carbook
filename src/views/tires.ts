@@ -1348,15 +1348,6 @@ function editModalHtml(tireId: string): string {
               : ""
           }
           <div class="field">
-            <span class="field__label">${t("tires.position")}</span>
-            <p class="field__static">${
-              tire.status === "active"
-                ? getTirePositionDisplayName(tire.currentPosition)
-                : t("tires.statusInactive")
-            }</p>
-            <p class="field__hint">${t("tires.positionLocked")}</p>
-          </div>
-          <div class="field">
             <label class="field__label" for="tire-edit-date">${t("tires.installedAt")}</label>
             ${dateFieldHtml({
               fieldId: "tire-edit-date",

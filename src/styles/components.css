@@ -3726,7 +3726,8 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 }
 
 /* Every tire card — wheels and spare — uses the same stack:
- * position, name, age, mileage, then health value above its bar. */
+ * position, name, age, mileage, then one health row: the bar fills the space
+ * and the percentage sits at its right end, on the same line. */
 .tire-slot__age,
 .tire-slot__mileage {
   font-size: var(--md-typescale-label-small);
@@ -3739,14 +3740,27 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 
 .tire-slot__health {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--md-space-2);
   margin-top: 2px;
 }
 
 .tire-slot__health-value {
+  flex: none;
   font-size: var(--md-typescale-label-small);
   font-weight: 600;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+/* The bar takes the rest of the row and never wraps under the value. */
+.tire-slot__health .tire-health-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  height: 6px;
 }
 
 /* Software-estimate note under the detail health cards. */
