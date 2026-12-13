@@ -183,7 +183,7 @@ function listFabHtml(tireId: string | null): string {
       </button>
       <button type="button" class="btn btn--secondary js-replace" ${hasVehicle ? "" : "disabled"}
         aria-label="${t("tires.replace")}">
-        <span data-icon="repeat"></span><span class="tire-fab__label">${t("tires.replace")}</span>
+        <span data-icon="replace"></span><span class="tire-fab__label">${t("tires.replace")}</span>
       </button>
     </div>
   `;
@@ -242,7 +242,7 @@ function tiresListHtml(): string {
             <span data-icon="refresh-cw"></span>${t("tires.rotate")}
           </button>
           <button type="button" class="btn btn--secondary js-replace">
-            <span data-icon="repeat"></span>${t("tires.replace")}
+            <span data-icon="replace"></span>${t("tires.replace")}
           </button>
         </div>
       </div>
@@ -1658,7 +1658,7 @@ function bind(container: HTMLElement): void {
       });
     });
   });
-  // «جایگزینی با لاستیک جدید» on the tire page: the same replace flow with
+  // «تعویض با لاستیک جدید» on the tire page: the same replace flow with
   // this tire already selected.
   container.querySelectorAll<HTMLButtonElement>(".js-replace-tire").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1829,7 +1829,7 @@ function tireOperationsMenuHtml(tire: Tire, open: boolean): string {
     <div class="fab-menu__actions" role="menu" aria-label="${t("tires.operations")}">
       ${item("js-deactivate-tire", "trash-2", t("tires.deactivate"), 4, " card-menu__item--danger")}
       ${item("js-move-tire", "refresh-cw", t("tires.move"), 3)}
-      ${item("js-replace-tire", "repeat", t("tires.replace"), 2)}
+      ${item("js-replace-tire", "replace", t("tires.replace"), 2)}
       ${item("js-edit-tire", "pencil", t("tires.edit"), 1)}
       ${item("js-tire-reminder", "bell", t("tires.reminder"), 0)}
     </div>
