@@ -73,6 +73,8 @@ interface TiresViewState {
   reminderNotice: string;
   /** Install form mode: one tire or two identical tires of one axle. */
   installMode: "single" | "pair";
+  /** Axle chosen by hand in paired mode; null follows the clicked wheel. */
+  pairAxle: TireAxle | null;
   /** Vehicle picker popover is open (same pattern as the services page). */
   vehicleMenuOpen: boolean;
   /** Detail-page Operations menu is open (same pattern as the services page). */
@@ -88,6 +90,7 @@ const state: TiresViewState = {
   replaceSelection: [],
   reminderNotice: "",
   installMode: "single",
+  pairAxle: null,
   vehicleMenuOpen: false,
   detailMenuOpen: false,
 };
@@ -124,6 +127,7 @@ export function renderTires(container: HTMLElement): () => void {
   state.vehicleMenuOpen = false;
   state.detailMenuOpen = false;
   state.installMode = "single";
+  state.pairAxle = null;
   const draw = (): void => {
     container.innerHTML = tiresViewHtml();
     bind(container);
@@ -808,8 +812,26 @@ function installModeHtml(pairMode: boolean, allowPair: boolean): string {
   `;
 }
 
+/** First field of the paired form: the axle the two tires go on. */
+function pairAxleFieldHtml(axle: TireAxle): string {
+  return `
+    <div class="field tire-install-axle">
+      <label class="field__label" for="tire-pair-axle">${t("tires.pairAxle")}</label>
+      <select class="field__input js-pair-axle" id="tire-pair-axle" name="pairAxle">
+        <option value="front" ${axle === "front" ? "selected" : ""}>${t(
+          "tires.axleFront",
+        )}</option>
+        <option value="rear" ${axle === "rear" ? "selected" : ""}>${t(
+          "tires.axleRear",
+        )}</option>
+      </select>
+      <p class="field__hint">${t("tires.pairAxleHint")}</p>
+    </div>
+  `;
+}
+
 /**
- * Paired mode: pick the axle, then show the two target positions with the
+ * Paired mode: show the two target positions of the chosen axle with the
  * tire that is already there. Occupied positions need an explicit confirm;
  * the old tires then leave the cycle like a replacement.
  */
@@ -825,12 +847,6 @@ function pairAxleHtml(
   const occupied = occupants.filter((entry) => entry.tire != null);
   return `
     <div class="tire-pair-box" role="group" aria-label="${t("tires.pairPositions")}">
-      <div class="tire-pair-box__row">
-        <span class="tire-pair-box__key">${t("tires.pairAxle")}</span>
-        <strong class="tire-pair-box__value">${
-          axle === "front" ? t("tires.axleFront") : t("tires.axleRear")
-        }</strong>
-      </div>
       ${occupants
         .map((entry) => {
           const current = entry.tire
@@ -865,7 +881,8 @@ function installModalHtml(): string {
   const vehicle = dataset.vehicles.find((v) => v.id === vehicleId);
   const position =
     state.modal?.kind === "install" ? state.modal.position : "front_left";
-  const axle = axleOf(position);
+  // The clicked wheel gives the default axle; the user can change it in the form.
+  const axle = state.pairAxle ?? axleOf(position);
   // Paired install needs an axle; the spare has none, so only single mode there.
   const pairMode = state.installMode === "pair" && axle != null;
   const freePositions = ALL_TIRE_POSITIONS.filter(
@@ -879,6 +896,7 @@ function installModalHtml(): string {
         ${errorHtml()}
         ${installModeHtml(pairMode, axle != null)}
         <div class="form__grid">
+          ${pairMode && axle != null ? pairAxleFieldHtml(axle) : ""}
           <div class="field">
             <label class="field__label" for="tire-brand">${t("tires.brand")}</label>
             <input class="field__input" id="tire-brand" name="brand" type="text"
@@ -1581,6 +1599,7 @@ function bind(container: HTMLElement): void {
     button.addEventListener("click", () => {
       closeForm();
       state.installMode = "single";
+      state.pairAxle = null;
       state.modal = {
         kind: "install",
         position: (button.dataset.position as TirePosition) ?? "front_left",
@@ -1708,6 +1727,13 @@ function bind(container: HTMLElement): void {
       state.error = "";
       redraw(container);
     });
+  });
+  // Changing the axle moves the two target positions to that axle's wheels.
+  const pairAxleSelect = container.querySelector<HTMLSelectElement>(".js-pair-axle");
+  pairAxleSelect?.addEventListener("change", () => {
+    state.pairAxle = pairAxleSelect.value === "rear" ? "rear" : "front";
+    state.error = "";
+    redraw(container);
   });
   const pairTotalInput = container.querySelector<HTMLInputElement>(".js-pair-total");
   if (pairTotalInput) {
@@ -1941,8 +1967,15 @@ function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void 
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
 
-  const axle =
-    state.modal?.kind === "install" ? axleOf(state.modal.position) : null;
+  // The form field wins; it defaults to the axle of the clicked wheel.
+  const submittedAxle = String(data.get("pairAxle") ?? "");
+  const axle: TireAxle | null =
+    submittedAxle === "front" || submittedAxle === "rear"
+      ? submittedAxle
+      : (state.pairAxle ??
+        (state.modal?.kind === "install"
+          ? axleOf(state.modal.position)
+          : null));
   if (axle == null) return fail(container, t("tires.errorGeneric"));
   const positions = [...AXLE_POSITIONS[axle]];
   const dataset = store.get();

@@ -18,6 +18,7 @@ export const en = {
     realMileageHint: "Distance this tire really covered",
     ageFromProduction: "From production date",
     ageFromInstallation: "From installation date (no production date)",
+    pairAxleHint: "Changing the axle moves both tires to the left and right wheels of that axle.",
     healthEstimateNote:
       "The health percentage is a software estimate from mileage and age, not a safety assessment. Check the tire by eye.",
   },

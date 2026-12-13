@@ -3552,9 +3552,9 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 .tire-car__body {
   position: relative;
   width: min(100%, 420px);
-  /* Tall enough that the taller info cards (five lines) never overlap the
-   * spare card in the trunk, on any width. */
-  aspect-ratio: 3 / 4.3;
+  /* Trimmed tail: five fixed-height cards (front, rear, spare) fit without
+   * overlap, and the rear axle sits close to the rear of the body. */
+  aspect-ratio: 3 / 4.05;
   background: var(--md-sys-color-surface-container);
   border: 2px solid var(--md-sys-color-outline-variant);
   border-radius: 48px 48px 36px 36px;
@@ -3585,22 +3585,23 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 }
 
 .tire-car__slot--fl {
-  top: 11%;
+  top: 10%;
   left: -4%;
 }
 
 .tire-car__slot--fr {
-  top: 11%;
+  top: 10%;
   right: -4%;
 }
 
+/* Rear axle sits behind the middle of the body, near the trunk. */
 .tire-car__slot--rl {
-  top: 42%;
+  top: 48.5%;
   left: -4%;
 }
 
 .tire-car__slot--rr {
-  top: 42%;
+  top: 48.5%;
   right: -4%;
 }
 
@@ -3614,10 +3615,22 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
     width: 44%;
   }
 
-  /* The spare card matches the wheel cards' width. */
-  .tire-car__spare {
-    width: 44%;
+  /* Narrow screens: cards keep a fixed pixel height while the body shrinks,
+   * so the body needs more height per unit of width to keep the spare clear. */
+  .tire-car__body {
+    aspect-ratio: 3 / 4.9;
   }
+
+  .tire-car__slot--fl,
+  .tire-car__slot--fr {
+    top: 6%;
+  }
+
+  .tire-car__slot--rl,
+  .tire-car__slot--rr {
+    top: 47%;
+  }
+
 
   .tire-slot {
     padding: var(--md-space-1) var(--md-space-2);
@@ -3647,6 +3660,13 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 /* Same width as the four wheel cards so the spare never looks wider. */
 .tire-car__spare {
   width: 42%;
+}
+
+/* Narrow screens: wheel cards take 44%, so the spare must match that. */
+@media (max-width: 520px) {
+  .tire-car__spare {
+    width: 44%;
+  }
 }
 
 .tire-slot {
@@ -4019,6 +4039,11 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   text-align: end;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The axle picker is the first field, so it takes a full row above the rest. */
+.tire-install-axle {
+  grid-column: 1 / -1;
 }
 
 .tire-pair-box__warn {
