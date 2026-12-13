@@ -3695,7 +3695,9 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 .tire-slot::after {
   content: "";
   position: absolute;
-  inset: 0;
+  /* inset:0 would sit on the padding box, inside the 2px border; -2px puts
+   * the ring's outer edge exactly on the card's outer edge. */
+  inset: -2px;
   padding: 3px;
   border-radius: inherit;
   pointer-events: none;
