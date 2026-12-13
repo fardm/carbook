@@ -74,6 +74,8 @@ interface TiresViewState {
   installMode: "single" | "pair";
   /** Vehicle picker popover is open (same pattern as the services page). */
   vehicleMenuOpen: boolean;
+  /** Detail-page Operations menu is open (same pattern as the services page). */
+  detailMenuOpen: boolean;
 }
 
 const state: TiresViewState = {
@@ -86,6 +88,7 @@ const state: TiresViewState = {
   reminderNotice: "",
   installMode: "single",
   vehicleMenuOpen: false,
+  detailMenuOpen: false,
 };
 
 const EVENT_LABELS: Record<TireEvent["eventType"], MessageKey> = {
@@ -118,6 +121,7 @@ export function renderTires(container: HTMLElement): () => void {
   state.error = "";
   state.reminderNotice = "";
   state.vehicleMenuOpen = false;
+  state.detailMenuOpen = false;
   state.installMode = "single";
   const draw = (): void => {
     container.innerHTML = tiresViewHtml();
@@ -159,28 +163,16 @@ function listFabHtml(tireId: string | null): string {
   if (tireId) {
     const tire = store.get().tires.find((candidate) => candidate.id === tireId);
     if (!tire || tire.status !== "active") return "";
-    // Mobile-only twin of the detail header actions (the inline header
-    // actions are hidden below 900px by the shared page-header rules).
+    // Mobile anchor of the Operations menu — the SAME markup as the desktop
+    // top-bar anchor (shared with the services page pattern). CSS shows
+    // exactly one per breakpoint, so there is never a split state.
+    const open = state.detailMenuOpen;
     return `
-      <div class="fab-bar fab-bar--page tire-fab">
-        <button type="button" class="btn btn--secondary js-tire-reminder" data-id="${escHtml(tire.id)}"
-          aria-label="${t("tires.reminder")}">
-          <span data-icon="bell"></span><span class="tire-fab__label">${t("tires.reminder")}</span>
-        </button>
-        <button type="button" class="btn btn--secondary js-edit-tire" data-id="${escHtml(tire.id)}"
-          aria-label="${t("tires.edit")}">
-          <span data-icon="pencil"></span><span class="tire-fab__label">${t("tires.edit")}</span>
-        </button>
-        <button type="button" class="btn btn--secondary js-move-tire" data-id="${escHtml(tire.id)}"
-          aria-label="${t("tires.move")}">
-          <span data-icon="refresh-cw"></span><span class="tire-fab__label">${t("tires.move")}</span>
-        </button>
-        <button type="button" class="btn btn--secondary js-deactivate-tire" data-id="${escHtml(tire.id)}"
-          aria-label="${t("tires.deactivate")}">
-          <span data-icon="trash-2"></span><span class="tire-fab__label">${t("tires.deactivate")}</span>
-        </button>
-      </div>
-    `;
+      <div class="fab-bar fab-bar--detail">
+        <div class="fab-menu fab-menu--up${open ? " fab-menu--open" : ""}">
+          ${tireOperationsMenuHtml(tire, open)}
+        </div>
+      </div>`;
   }
   const hasVehicle = store.get().vehicles.length > 0;
   return `
@@ -538,42 +530,26 @@ function tireDetailHtml(tireId: string): string {
   state.vehicleId = tire.vehicleId;
   const calc = calculateTire(tire, vehicle ?? { currentOdometer: null });
   const history = tireHistory(dataset, tire.id);
+  const open = state.detailMenuOpen;
 
   return `
+    <div class="detail-topbar">
+      <a class="btn btn--text detail-back tire-back-link" href="#/tires">
+        <span data-icon="arrow-right" aria-hidden="true"></span>
+        <span>${t("tires.back")}</span>
+      </a>
+      ${
+        tire.status === "active"
+          ? `<div class="fab-menu fab-menu--topbar${open ? " fab-menu--open" : ""}">
+              ${tireOperationsMenuHtml(tire, open)}
+            </div>`
+          : `<button type="button" class="btn btn--filled js-reactivate-tire" data-id="${escHtml(
+              tire.id,
+            )}">${t("tires.reactivate")}</button>`
+      }
+    </div>
     <div class="page-header">
-      <div>
-        <a class="btn btn--text tire-back-link" href="#/tires">
-          <span data-icon="arrow-right"></span>${t("tires.back")}
-        </a>
-        <h1 class="view-title">${escHtml(tire.brand)}${
-          tire.model ? ` ${escHtml(tire.model)}` : ""
-        }</h1>
-      </div>
-      <div class="page-header__actions tire-page-actions">
-        ${
-          tire.status === "active"
-            ? `<button type="button" class="btn btn--secondary js-tire-reminder" data-id="${escHtml(tire.id)}">
-                <span data-icon="bell"></span>${t("tires.reminder")}
-              </button>`
-            : ""
-        }
-        <button type="button" class="btn btn--secondary js-edit-tire" data-id="${escHtml(tire.id)}">
-          <span data-icon="pencil"></span>${t("tires.edit")}
-        </button>
-        ${
-          tire.status === "active"
-            ? `<button type="button" class="btn btn--secondary js-replace-tire" data-id="${escHtml(tire.id)}">
-                 <span data-icon="repeat"></span>${t("tires.replace")}
-               </button>`
-            : ""
-        }
-        ${
-          tire.status === "active"
-            ? `<button type="button" class="btn btn--secondary js-move-tire" data-id="${escHtml(tire.id)}">${t("tires.move")}</button>
-                <button type="button" class="btn btn--secondary js-deactivate-tire" data-id="${escHtml(tire.id)}">${t("tires.deactivate")}</button>`
-            : `<button type="button" class="btn btn--filled js-reactivate-tire" data-id="${escHtml(tire.id)}">${t("tires.reactivate")}</button>`
-        }
-      </div>
+      <h1 class="view-title">${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}</h1>
     </div>
 
     ${
@@ -1565,6 +1541,13 @@ function isFreePosition(
 
 function bind(container: HTMLElement): void {
   bindConditionSelects(container);
+  // Operations menu: toggle + click-away backdrop (services page pattern).
+  container.querySelectorAll<HTMLButtonElement>(".js-detail-menu-toggle").forEach((button) => {
+    button.addEventListener("click", () => setTireMenuOpen(container, !state.detailMenuOpen));
+  });
+  container.querySelectorAll<HTMLElement>(".js-detail-menu-close").forEach((element) => {
+    element.addEventListener("click", () => setTireMenuOpen(container, false));
+  });
   // A tire can only be added by clicking an empty slot in the schematic.
   container.querySelectorAll<HTMLButtonElement>(".js-install-slot").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1823,6 +1806,54 @@ function closeForm(): void {
   state.formValues = {};
   state.error = "";
   state.reminderNotice = "";
+  state.detailMenuOpen = false;
+}
+
+/**
+ * Operations speed dial of the tire detail page — the same pattern as the
+ * services page: the SAME menu markup is rendered into the mobile FAB anchor
+ * (.fab-bar--detail, expands upward) and the desktop top-bar anchor
+ * (.fab-menu--topbar, expands downward). One state (detailMenuOpen) and one
+ * set of handlers keep both anchors in sync.
+ * --fab-stagger orders the animation: 0 = nearest the trigger.
+ */
+function tireOperationsMenuHtml(tire: Tire, open: boolean): string {
+  const item = (cls: string, icon: string, label: string, stagger: number, extra = ""): string => `
+      <button type="button" class="card-menu__item${extra} fab-menu__action ${cls}"
+        role="menuitem" data-id="${escHtml(tire.id)}" style="--fab-stagger: ${stagger}">
+        <span data-icon="${icon}" aria-hidden="true"></span>
+        ${label}
+      </button>`;
+  return `
+    <div class="card-menu__backdrop js-detail-menu-close"></div>
+    <div class="fab-menu__actions" role="menu" aria-label="${t("tires.operations")}">
+      ${item("js-deactivate-tire", "trash-2", t("tires.deactivate"), 4, " card-menu__item--danger")}
+      ${item("js-move-tire", "refresh-cw", t("tires.move"), 3)}
+      ${item("js-replace-tire", "repeat", t("tires.replace"), 2)}
+      ${item("js-edit-tire", "pencil", t("tires.edit"), 1)}
+      ${item("js-tire-reminder", "bell", t("tires.reminder"), 0)}
+    </div>
+    <button type="button" class="btn btn--filled fab-menu__toggle js-detail-menu-toggle"
+      aria-haspopup="menu" aria-expanded="${open}"
+      aria-label="${t("tires.operations")}">
+      <span class="fab-menu__toggle-icon" aria-hidden="true">
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--open" data-icon="x"></span>
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--closed" data-icon="settings-2"></span>
+      </span>
+      ${t("tires.operations")}
+    </button>`;
+}
+
+/** Opens/closes the Operations menu by toggling the mounted panel's class
+ * (CSS animates both directions); state and aria-expanded stay in sync. */
+function setTireMenuOpen(container: HTMLElement, open: boolean): void {
+  state.detailMenuOpen = open;
+  container.querySelectorAll<HTMLElement>(".fab-menu").forEach((menu) => {
+    menu.classList.toggle("fab-menu--open", open);
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-detail-menu-toggle").forEach((button) => {
+    button.setAttribute("aria-expanded", String(open));
+  });
 }
 
 /** Tire type from a form field; anything but "used" counts as new. */

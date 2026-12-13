@@ -10,6 +10,7 @@ export const en = {
   tires: {
     priceHint: "Amount paid for this tire.",
     reminder: "Reminder",
+    operations: "Actions",
   },
   catalog: {
     engineOil: "Engine Oil",
