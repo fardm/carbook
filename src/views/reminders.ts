@@ -37,6 +37,7 @@ import {
   remindersEditIdFromHash,
   remindersFocusIdFromHash,
   remindersServiceIdFromHash,
+  remindersTireIdFromHash,
   remindersVehicleIdFromHash,
 } from "../ui/router";
 
@@ -109,6 +110,8 @@ interface ReminderPrefill {
   currentOdometer: number | null;
   /** True = service-synchronized form (service page entry point). */
   synced: boolean;
+  /** Tire this reminder stays linked to (tire page entry point). */
+  tireId?: string | null;
 }
 
 /** A reminder ready to save, waiting on the permission decision (Phase 7). */
@@ -805,6 +808,11 @@ function reminderFormModalHtml(dataset: ReturnType<typeof store.get>, vehicleId:
       <div class="modal modal--scroll" role="dialog" aria-modal="true" aria-label="${escHtml(title)}">
         <form id="reminder-form" class="form" novalidate>
           <div class="form__title">${escHtml(title)}</div>
+          ${
+            !editing && prefill?.tireId
+              ? `<p class="tire-muted">${escHtml(t("reminders.linkedTireHint"))}</p>`
+              : ""
+          }
 
           <div class="field">
             <label class="field__label" for="reminder-title">${t("reminders.titleLabel")}</label>
@@ -830,8 +838,8 @@ function reminderFormModalHtml(dataset: ReturnType<typeof store.get>, vehicleId:
             ${synced ? `<p class="field__hint reminder-sync-hint">${t("reminders.syncHint")}</p>` : ""}
           </div>` : ""}
 
-          <!-- Reminder type group: segmented control + dynamic hint. Only for service reminders. -->
-          ${!isGeneralMode ? `
+          <!-- Reminder type group: segmented control + dynamic hint. Shown in
+               both modes: a tire (or any) reminder can watch date, mileage or both. -->
           <div class="field form__gap--1">
             <span class="field__label" id="reminder-type-label">${t("reminders.typeLabel")}</span>
             <div class="settings-theme segmented" role="radiogroup" aria-labelledby="reminder-type-label">
@@ -846,7 +854,7 @@ function reminderFormModalHtml(dataset: ReturnType<typeof store.get>, vehicleId:
                 .join("")}
             </div>
             <p class="field__hint">${t(typeHintKey[state.formType])}</p>
-          </div>` : ""}
+          </div>
 
           ${dateSection}
           ${kmSection}
@@ -1083,6 +1091,27 @@ function consumeReminderHash(): void {
         prefill.synced = true; // Enable sync by default when coming from Service Details
         openServiceReminderForm(prefill);
       }
+    }
+    clearReminderHashQuery();
+    return;
+  }
+  // Tire page → «یادآوری»: the general form, with the tire attached.
+  const tireId = remindersTireIdFromHash(window.location.hash);
+  if (tireId != null) {
+    const tire = dataset.tires.find((candidate) => candidate.id === tireId);
+    if (tire != null) {
+      state.selectedVehicleId = tire.vehicleId;
+      const vehicle = dataset.vehicles.find((candidate) => candidate.id === tire.vehicleId);
+      openGeneralReminderForm({
+        vehicleId: tire.vehicleId,
+        serviceId: null,
+        title: `${t("tires.reminder")} ${tire.brand}`,
+        dueDate: null,
+        dueMileage: null,
+        currentOdometer: vehicle?.currentOdometer ?? null,
+        synced: false,
+        tireId: tire.id,
+      });
     }
     clearReminderHashQuery();
     return;
@@ -1667,6 +1696,8 @@ function submitReminderForm(container: HTMLElement, form: HTMLFormElement): void
         id: createId(),
         ...draftFields,
         syncWithService: synced,
+        // Keeps the tire page entry point linked to its tire.
+        tireId: formState.prefill?.tireId ?? null,
         lastCompletedDate: null,
         lastCompletedMileage: null,
         createdAt: now,

@@ -7,6 +7,10 @@ export const en = {
     title: "CarBook",
     subtitle: "Vehicle Service Log",
   },
+  tires: {
+    priceHint: "Amount paid for this tire.",
+    reminder: "Reminder",
+  },
   catalog: {
     engineOil: "Engine Oil",
     oilFilter: "Oil Filter",

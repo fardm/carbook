@@ -157,18 +157,29 @@ export function remindersFocusIdFromHash(hash: string): string | null {
   return hashQueryParam(hash, "/reminders", "focus");
 }
 
+/**
+ * Extracts the tire id from `#/reminders?tire=<id>` — the tire page's
+ * یادآوری action. The general reminder form opens prefilled and the saved
+ * reminder keeps its link to that tire.
+ */
+export function remindersTireIdFromHash(hash: string): string | null {
+  return hashQueryParam(hash, "/reminders", "tire");
+}
+
 /** The reminders-page hash with query params (skips null/empty values). */
 export function remindersHash(params: {
   vehicle?: string | null;
   service?: string | null;
   edit?: string | null;
   focus?: string | null;
+  tire?: string | null;
 }): string {
   const query = new URLSearchParams();
   if (params.vehicle) query.set("vehicle", params.vehicle);
   if (params.service) query.set("service", params.service);
   if (params.edit) query.set("edit", params.edit);
   if (params.focus) query.set("focus", params.focus);
+  if (params.tire) query.set("tire", params.tire);
   const qs = query.toString();
   return qs ? `#/reminders?${qs}` : "#/reminders";
 }

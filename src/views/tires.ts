@@ -19,7 +19,6 @@ import {
   type TireAxle,
 } from "../domain/tire-utils";
 import { t, type MessageKey } from "../i18n";
-import type { Reminder } from "../domain/types";
 import {
   createTire,
   createTirePair,
@@ -32,7 +31,6 @@ import {
   reactivateVehicleTire,
   replaceVehicleTires,
   rotateVehicleTires,
-  saveTireReminder,
   updateTire,
 } from "../services/tire-service";
 import { store } from "../state/store";
@@ -43,7 +41,7 @@ import { alignFabBar } from "../ui/fab";
 import { bindFloatingFields } from "../ui/floating-field";
 import { faNum, formatDate, toLatinDigits } from "../ui/format";
 import { applyIcons } from "../ui/icons";
-import { tireDetailHash, tireIdFromHash } from "../ui/router";
+import { remindersHash, tireDetailHash, tireIdFromHash } from "../ui/router";
 
 /**
  * Tires view.
@@ -62,7 +60,6 @@ type TireModal =
   | { kind: "deactivate"; tireId: string }
   | { kind: "reactivate"; tireId: string }
   | { kind: "edit"; tireId: string }
-  | { kind: "reminder"; tireId: string }
   | null;
 
 interface TiresViewState {
@@ -167,8 +164,8 @@ function listFabHtml(tireId: string | null): string {
     return `
       <div class="fab-bar fab-bar--page tire-fab">
         <button type="button" class="btn btn--secondary js-tire-reminder" data-id="${escHtml(tire.id)}"
-          aria-label="${t("tires.createReminder")}">
-          <span data-icon="bell"></span><span class="tire-fab__label">${t("tires.createReminder")}</span>
+          aria-label="${t("tires.reminder")}">
+          <span data-icon="bell"></span><span class="tire-fab__label">${t("tires.reminder")}</span>
         </button>
         <button type="button" class="btn btn--secondary js-edit-tire" data-id="${escHtml(tire.id)}"
           aria-label="${t("tires.edit")}">
@@ -350,13 +347,11 @@ function carSchematicHtml(vehicleId: string): string {
       <h2 class="card__title">${t("tires.carView")}</h2>
       <div class="tire-car">
         <div class="tire-car__body">
-          <span class="tire-car__front-label">${t("tires.frontDirection")}</span>
           <div class="tire-car__slot tire-car__slot--fl">${slot("front_left")}</div>
           <div class="tire-car__slot tire-car__slot--fr">${slot("front_right")}</div>
           <div class="tire-car__slot tire-car__slot--rl">${slot("rear_left")}</div>
           <div class="tire-car__slot tire-car__slot--rr">${slot("rear_right")}</div>
           <div class="tire-car__trunk">
-            <span class="tire-car__trunk-label">${t("tires.trunk")}</span>
             <div class="tire-car__spare">${slot("spare")}</div>
           </div>
         </div>
@@ -372,14 +367,22 @@ function carSchematicHtml(vehicleId: string): string {
 function inactiveTiresHtml(vehicleId: string): string {
   const inactive = getInactiveTiresForVehicle(vehicleId);
   if (inactive.length === 0) return "";
+  // Closed by default; the summary carries the count so the section stays
+  // visible without expanding.
   return `
-    <section class="card">
-      <h2 class="card__title">${t("tires.inactiveList")}</h2>
-      <p class="tire-muted">${t("tires.inactiveHint")}</p>
-      <ul class="item-list">
-        ${inactive.map(inactiveTireRowHtml).join("")}
-      </ul>
-    </section>
+    <details class="card tire-accordion">
+      <summary class="tire-accordion__summary">
+        <span class="tire-accordion__title">${t("tires.inactiveList")}</span>
+        <span class="tire-accordion__count">${faNum(inactive.length)}</span>
+        <span class="tire-accordion__chevron" data-icon="chevron-down" aria-hidden="true"></span>
+      </summary>
+      <div class="tire-accordion__body">
+        <p class="tire-muted">${t("tires.inactiveHint")}</p>
+        <ul class="item-list">
+          ${inactive.map(inactiveTireRowHtml).join("")}
+        </ul>
+      </div>
+    </details>
   `;
 }
 
@@ -550,13 +553,20 @@ function tireDetailHtml(tireId: string): string {
         ${
           tire.status === "active"
             ? `<button type="button" class="btn btn--secondary js-tire-reminder" data-id="${escHtml(tire.id)}">
-                <span data-icon="bell"></span>${t("tires.createReminder")}
+                <span data-icon="bell"></span>${t("tires.reminder")}
               </button>`
             : ""
         }
         <button type="button" class="btn btn--secondary js-edit-tire" data-id="${escHtml(tire.id)}">
           <span data-icon="pencil"></span>${t("tires.edit")}
         </button>
+        ${
+          tire.status === "active"
+            ? `<button type="button" class="btn btn--secondary js-replace-tire" data-id="${escHtml(tire.id)}">
+                 <span data-icon="repeat"></span>${t("tires.replace")}
+               </button>`
+            : ""
+        }
         ${
           tire.status === "active"
             ? `<button type="button" class="btn btn--secondary js-move-tire" data-id="${escHtml(tire.id)}">${t("tires.move")}</button>
@@ -730,9 +740,7 @@ function modalHtml(): string {
           ? replaceModalHtml()
           : state.modal.kind === "edit"
             ? editModalHtml(state.modal.tireId)
-            : state.modal.kind === "reminder"
-              ? tireReminderModalHtml(state.modal.tireId)
-              : state.modal.kind === "move"
+            : state.modal.kind === "move"
                 ? moveModalHtml(state.modal.tireId)
                 : state.modal.kind === "reactivate"
                   ? reactivateModalHtml(state.modal.tireId)
@@ -953,7 +961,7 @@ function installModalHtml(): string {
             ${
               pairMode
                 ? `<p class="field__hint">${t("tires.pairPerTire")}: <span id="tire-pair-per-tire">—</span></p>`
-                : ""
+                : `<p class="field__hint">${t("tires.priceHint")}</p>`
             }
           </div>
           <div class="field">
@@ -1354,6 +1362,7 @@ function editModalHtml(tireId: string): string {
             <input class="field__input" id="tire-edit-price" name="purchasePrice" type="number"
               inputmode="numeric" min="0" step="1"
               value="${escHtml(formValue("purchasePrice", tire.purchasePrice != null ? String(tire.purchasePrice) : ""))}" />
+            <p class="field__hint">${t("tires.priceHint")}</p>
           </div>
           <div class="field">
             <label class="field__label" for="tire-edit-lifespan">${t("tires.lifespan")}</label>
@@ -1376,77 +1385,6 @@ function editModalHtml(tireId: string): string {
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
           <button type="submit" class="btn btn--filled">${t("tires.doEdit")}</button>
-        </div>
-      </form>
-    </div>
-  `;
-}
-
-/**
- * Tire replacement reminder form — the same create/edit flow as service
- * reminders: nothing is saved until the user confirms, and every value stays
- * editable. An existing tire reminder opens prefilled.
- */
-function tireReminderModalHtml(tireId: string): string {
-  const dataset = store.get();
-  const tire = dataset.tires.find((candidate) => candidate.id === tireId);
-  if (!tire) return "";
-  const existing: Reminder | null = getTireReminder(tireId);
-  const vehicle = dataset.vehicles.find((v) => v.id === tire.vehicleId);
-  const calc = calculateTire(tire, vehicle ?? { currentOdometer: null });
-  const defaultTitle = `جایگزینی لاستیک ${tire.brand}${tire.model ? ` ${tire.model}` : ""}`;
-  const defaultDate = existing?.dueDate ?? calc.suggestedReplacementDate ?? "";
-  const defaultKm =
-    existing?.dueMileage ?? calc.suggestedReplacementOdometer;
-  const existingDays = existing?.notificationOffsets.find(
-    (offset) => offset.days != null,
-  )?.days;
-
-  return `
-    <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${
-      existing ? t("tires.reminderEditTitle") : t("tires.reminderTitle")
-    }">
-      <form id="tire-reminder-form" class="form" novalidate>
-        <div class="form__title">${
-          existing ? t("tires.reminderEditTitle") : t("tires.reminderTitle")
-        }</div>
-        <p class="tire-muted">${t("tires.reminderHint")}</p>
-        ${errorHtml()}
-        <div class="form__grid">
-          <div class="field">
-            <label class="field__label" for="tire-reminder-title">${t("reminders.titleLabel")}</label>
-            <input class="field__input" id="tire-reminder-title" name="title" type="text"
-              value="${escHtml(formValue("title", existing?.title ?? defaultTitle))}" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="tire-reminder-date">${t("tires.reminderDate")}</label>
-            ${dateFieldHtml({
-              fieldId: "tire-reminder-date",
-              name: "dueDate",
-              value: formValue("dueDate", defaultDate),
-              label: t("tires.reminderDate"),
-            })}
-          </div>
-          <div class="field">
-            <label class="field__label" for="tire-reminder-km">${t("tires.reminderMileage")}</label>
-            <input class="field__input" id="tire-reminder-km" name="dueMileage" type="number"
-              inputmode="numeric" min="0" step="1"
-              value="${escHtml(
-                formValue("dueMileage", defaultKm != null ? String(defaultKm) : ""),
-              )}" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="tire-reminder-days">${t("tires.reminderAdvanceDays")}</label>
-            <input class="field__input" id="tire-reminder-days" name="advanceDays" type="number"
-              inputmode="numeric" min="0" step="1"
-              value="${escHtml(
-                formValue("advanceDays", existingDays != null ? String(existingDays) : "30"),
-              )}" />
-          </div>
-        </div>
-        <div class="form__actions">
-          <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--filled">${t("tires.saveReminder")}</button>
         </div>
       </form>
     </div>
@@ -1722,10 +1660,28 @@ function bind(container: HTMLElement): void {
       redraw(container);
     });
   });
+  // یادآوری uses the general reminder form of the reminders page; the tire
+  // travels through the hash so the new reminder stays linked to it.
   container.querySelectorAll<HTMLButtonElement>(".js-tire-reminder").forEach((button) => {
     button.addEventListener("click", () => {
+      const tireId = button.dataset.id ?? "";
+      const tire = store.get().tires.find((candidate) => candidate.id === tireId);
+      if (!tire) return;
+      const existing = getTireReminder(tireId);
+      window.location.hash = remindersHash({
+        vehicle: tire.vehicleId,
+        tire: existing ? null : tireId,
+        edit: existing?.id ?? null,
+      });
+    });
+  });
+  // «جایگزینی با لاستیک جدید» on the tire page: the same replace flow with
+  // this tire already selected.
+  container.querySelectorAll<HTMLButtonElement>(".js-replace-tire").forEach((button) => {
+    button.addEventListener("click", () => {
       closeForm();
-      state.modal = { kind: "reminder", tireId: button.dataset.id ?? "" };
+      state.replaceSelection = [button.dataset.id ?? ""];
+      state.modal = { kind: "replace" };
       redraw(container);
     });
   });
@@ -1798,10 +1754,6 @@ function bind(container: HTMLElement): void {
   container.querySelector<HTMLFormElement>("#tire-edit-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     submitEdit(container, event.currentTarget as HTMLFormElement);
-  });
-  container.querySelector<HTMLFormElement>("#tire-reminder-form")?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    submitTireReminder(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-move-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -2080,33 +2032,6 @@ function submitEdit(container: HTMLElement, form: HTMLFormElement): void {
   state.modal = null;
   closeForm();
   state.reminderNotice = t("tires.editSaved");
-  redraw(container);
-}
-
-function submitTireReminder(container: HTMLElement, form: HTMLFormElement): void {
-  if (state.modal?.kind !== "reminder") return;
-  const data = new FormData(form);
-  const title = String(data.get("title") ?? "").trim();
-  if (title === "") return fail(container, t("tires.errorReminderTitle"));
-  const dueDate = String(data.get("dueDate") ?? "").trim() || null;
-  const dueMileage = numberOrNull(data.get("dueMileage"));
-  if (dueDate == null && dueMileage == null) {
-    return fail(container, t("tires.errorReminderCondition"));
-  }
-  try {
-    saveTireReminder({
-      tireId: state.modal.tireId,
-      title,
-      dueDate,
-      dueMileage,
-      leadDays: numberOrNull(data.get("advanceDays")),
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  state.reminderNotice = t("tires.reminderSaved");
   redraw(container);
 }
 

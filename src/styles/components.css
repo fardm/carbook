@@ -3612,8 +3612,9 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
     width: 44%;
   }
 
-  .tire-car__trunk {
-    inset-inline: 2%;
+  /* The spare card matches the wheel cards' width. */
+  .tire-car__spare {
+    width: 44%;
   }
 
   .tire-slot {
@@ -3628,7 +3629,7 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 /* Trunk: the spare sits centered at the rear of the car, never on a side. */
 .tire-car__trunk {
   position: absolute;
-  inset-inline: 6%;
+  inset-inline: 0;
   bottom: var(--md-space-3);
   display: flex;
   flex-direction: column;
@@ -3641,9 +3642,9 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   font-size: var(--md-typescale-label-small);
 }
 
+/* Same width as the four wheel cards so the spare never looks wider. */
 .tire-car__spare {
-  width: 100%;
-  max-width: 220px;
+  width: 42%;
 }
 
 .tire-slot {
@@ -4046,4 +4047,53 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   .tire-fab .btn {
     padding-inline: 14px;
   }
+}
+
+/* Inactive tires: closed-by-default accordion with a count badge. */
+.tire-accordion {
+  padding: 0;
+}
+
+.tire-accordion__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-2);
+  padding: var(--md-space-4);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tire-accordion__summary::-webkit-details-marker {
+  display: none;
+}
+
+.tire-accordion__title {
+  font-size: var(--md-typescale-title-medium);
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface);
+}
+
+.tire-accordion__count {
+  min-width: 24px;
+  padding-inline: 6px;
+  border-radius: var(--md-shape-full);
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-size: var(--md-typescale-label-small);
+  text-align: center;
+}
+
+.tire-accordion__chevron {
+  display: inline-flex;
+  margin-inline-start: auto;
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform var(--md-motion-duration-short) var(--md-motion-easing);
+}
+
+.tire-accordion[open] .tire-accordion__chevron {
+  transform: rotate(180deg);
+}
+
+.tire-accordion__body {
+  padding: 0 var(--md-space-4) var(--md-space-4);
 }
