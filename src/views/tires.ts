@@ -445,8 +445,11 @@ function tireSlotHtml(
   );
   const name = `${tire.brand}${tire.model ? ` ${tire.model}` : ""}`;
   const ageText = tireAgeText(calc.ageInMonths);
+  // The card border shows the health as a ring: 100% turns the whole border.
+  const healthPercent = Math.max(0, Math.min(100, Math.round(calc.healthPercentage)));
   return `
     <button type="button" class="tire-slot tire-slot--${calc.healthStatus} js-open-tire"
+      style="--tire-health:${healthPercent}"
       data-id="${escHtml(tire.id)}" aria-label="${label} — ${escHtml(name)}">
       <span class="tire-slot__position">${label}</span>
       <span class="tire-slot__brand">${escHtml(name)}</span>
@@ -454,13 +457,6 @@ function tireSlotHtml(
       <span class="tire-slot__mileage">${faNum(calc.kilometersUsed)} ${t(
         "tires.kmUnit",
       )}</span>
-      <span class="tire-slot__health">
-        <span class="tire-slot__health-value">${faNum(calc.healthPercentage)}٪</span>
-        <span class="tire-health-bar" aria-hidden="true">
-          <span class="tire-health-bar__fill tire-health-bar__fill--${calc.healthStatus}"
-            style="width:${calc.healthPercentage}%"></span>
-        </span>
-      </span>
     </button>
   `;
 }

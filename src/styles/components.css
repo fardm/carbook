@@ -3670,6 +3670,8 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 }
 
 .tire-slot {
+  --tire-health-color: var(--md-status-ok);
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3677,6 +3679,7 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   padding: var(--md-space-2);
   text-align: start;
   background: var(--md-sys-color-surface-container-lowest);
+  /* The border stays neutral; the health ring is drawn on top of it. */
   border: 2px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-shape-medium);
   box-shadow: var(--md-elevation-1);
@@ -3685,24 +3688,45 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   color: inherit;
 }
 
+/* Health ring: a thin band that sits exactly on the card border and covers
+ * --tire-health percent of the perimeter. It is 1px thicker than the border,
+ * so the border never shows through its outer edge. The untouched part shows
+ * the neutral border below it. The layer never takes pointer events. */
+.tire-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 3px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    var(--tire-health-color) calc(var(--tire-health, 0) * 1%),
+    transparent 0
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
 .tire-slot:hover {
   border-color: var(--md-sys-color-primary);
 }
 
 .tire-slot--healthy {
-  border-color: var(--md-status-ok);
+  --tire-health-color: var(--md-status-ok);
 }
 
 .tire-slot--due_soon {
-  border-color: var(--md-status-due-soon);
+  --tire-health-color: var(--md-status-due-soon);
 }
 
 .tire-slot--due {
-  border-color: var(--md-status-due);
+  --tire-health-color: var(--md-status-due);
 }
 
 .tire-slot--overdue {
-  border-color: var(--md-status-overdue);
+  --tire-health-color: var(--md-status-overdue);
 }
 
 .tire-slot--empty {
@@ -3726,8 +3750,7 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 }
 
 /* Every tire card — wheels and spare — uses the same stack:
- * position, name, age, mileage, then one health row: the bar fills the space
- * and the percentage sits at its right end, on the same line. */
+ * position, name, age, mileage. Health shows only on the card border ring. */
 .tire-slot__age,
 .tire-slot__mileage {
   font-size: var(--md-typescale-label-small);
@@ -3736,31 +3759,6 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 
 .tire-slot__age {
   color: var(--md-sys-color-on-surface-variant);
-}
-
-.tire-slot__health {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: var(--md-space-2);
-  margin-top: 2px;
-}
-
-.tire-slot__health-value {
-  flex: none;
-  font-size: var(--md-typescale-label-small);
-  font-weight: 600;
-  white-space: nowrap;
-  line-height: 1;
-}
-
-/* The bar takes the rest of the row and never wraps under the value. */
-.tire-slot__health .tire-health-bar {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin-top: 0;
-  height: 6px;
 }
 
 /* Software-estimate note under the detail health cards. */
@@ -3778,35 +3776,6 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   width: 18px;
   height: 18px;
   flex: none;
-}
-
-.tire-health-bar {
-  display: block;
-  width: 100%;
-  height: 5px;
-  margin-top: 2px;
-  background: var(--md-sys-color-surface-variant);
-  border-radius: var(--md-shape-full);
-  overflow: hidden;
-}
-
-.tire-health-bar__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--md-status-ok);
-}
-
-.tire-health-bar__fill--due_soon {
-  background: var(--md-status-due-soon);
-}
-
-.tire-health-bar__fill--due {
-  background: var(--md-status-due);
-}
-
-.tire-health-bar__fill--overdue {
-  background: var(--md-status-overdue);
 }
 
 .tire-health-card__head {
