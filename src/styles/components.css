@@ -4067,6 +4067,20 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   gap: var(--md-space-2);
 }
 
+/* Short reason when paired entry is not possible, and the add-mate offer. */
+.tire-replace-note {
+  margin: 0 0 var(--md-space-2);
+}
+
+.tire-replace-suggest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--md-space-2);
+  margin-bottom: var(--md-space-2);
+}
+
 /* Three compact mobile actions fit one row; desktop uses the inline header. */
 .tire-fab {
   gap: var(--md-space-2);

@@ -259,6 +259,76 @@ describe("tire replacement", () => {
     expect(tireHistory(data, fl)).toHaveLength(historyBefore + 1);
   });
 
+  it("7b — a paired replacement writes one shared event and keeps both histories", () => {
+    const data = dataset();
+    const [fl, fr] = installFour(data);
+    const flBefore = tireHistory(data, fl).length;
+    const frBefore = tireHistory(data, fr).length;
+
+    replaceTires(data, {
+      vehicleId: VEHICLE_ID,
+      replacements: [
+        {
+          oldTireId: fl,
+          newTire: { brand: "PairBrand", model: null, dotCode: "0125", purchasePrice: 3_000_000, notes: "" },
+        },
+        {
+          oldTireId: fr,
+          newTire: { brand: "PairBrand", model: null, dotCode: "0125", purchasePrice: 3_000_000, notes: "" },
+        },
+      ],
+      eventDate: "2026-07-01",
+      odometerAtEvent: 30_000,
+      totalCost: 6_000_000,
+      notes: "",
+    });
+
+    const events = data.tireEvents.filter((event) => event.eventType === "replacement");
+    expect(events).toHaveLength(1);
+    const positions = getCurrentTirePositions(data.tires, VEHICLE_ID);
+    expect(positions.front_left?.brand).toBe("PairBrand");
+    expect(positions.front_right?.brand).toBe("PairBrand");
+    expect(positions.front_left?.purchasePrice).toBe(3_000_000);
+    expect(positions.rear_left?.brand).toBe("RL");
+    // The shared event shows up in both old tires' histories.
+    expect(tireHistory(data, fl)).toHaveLength(flBefore + 1);
+    expect(tireHistory(data, fr)).toHaveLength(frBefore + 1);
+  });
+
+  it("7c — a failed pair replacement writes nothing", () => {
+    const data = dataset();
+    const [fl, fr] = installFour(data);
+    const tiresBefore = data.tires.length;
+    const eventsBefore = data.tireEvents.length;
+    const itemsBefore = data.tireEventItems.length;
+
+    expect(() =>
+      replaceTires(data, {
+        vehicleId: VEHICLE_ID,
+        replacements: [
+          {
+            oldTireId: fl,
+            newTire: { brand: "NewFL", model: null, dotCode: null, purchasePrice: null, notes: "" },
+          },
+          {
+            oldTireId: fr,
+            newTire: { brand: "", model: null, dotCode: null, purchasePrice: null, notes: "" },
+          },
+        ],
+        eventDate: "2026-07-01",
+        odometerAtEvent: 30_000,
+        totalCost: null,
+        notes: "",
+      }),
+    ).toThrow();
+
+    expect(data.tires).toHaveLength(tiresBefore);
+    expect(data.tireEvents).toHaveLength(eventsBefore);
+    expect(data.tireEventItems).toHaveLength(itemsBefore);
+    expect(data.tires.find((tire) => tire.id === fl)?.status).toBe("active");
+    expect(data.tires.find((tire) => tire.id === fr)?.status).toBe("active");
+  });
+
   it("8 — deactivating a tire keeps its facts and history", () => {
     const data = dataset();
     const [fl] = installFour(data);

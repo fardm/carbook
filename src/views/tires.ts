@@ -70,6 +70,8 @@ interface TiresViewState {
   error: string;
   rotatePattern: RotationPattern;
   replaceSelection: string[];
+  /** Replace form mode for two tires of one axle: separate or paired. */
+  replacePairMode: boolean;
   reminderNotice: string;
   /** Install form mode: one tire or two identical tires of one axle. */
   installMode: "single" | "pair";
@@ -88,6 +90,7 @@ const state: TiresViewState = {
   error: "",
   rotatePattern: "front_to_rear",
   replaceSelection: [],
+  replacePairMode: false,
   reminderNotice: "",
   installMode: "single",
   pairAxle: null,
@@ -128,6 +131,7 @@ export function renderTires(container: HTMLElement): () => void {
   state.detailMenuOpen = false;
   state.installMode = "single";
   state.pairAxle = null;
+  state.replacePairMode = false;
   const draw = (): void => {
     container.innerHTML = tiresViewHtml();
     bind(container);
@@ -1148,6 +1152,77 @@ function manualPositionField(tire: Tire): string {
   `;
 }
 
+/**
+ * Two tires form a replaceable pair only when they are exactly the two
+ * wheels of one axle; crossed, three or four tires are replaced one by one.
+ */
+function pairReplaceTarget(selected: Tire[]): { axle: TireAxle; tires: Tire[] } | null {
+  if (selected.length !== 2) return null;
+  const axle = axleOf(selected[0].currentPosition);
+  if (axle == null || axleOf(selected[1].currentPosition) !== axle) return null;
+  return { axle, tires: selected };
+}
+
+/** Whether the current selection is exactly the two wheels of one axle. */
+function replacePairIsAvailable(): boolean {
+  const vehicleId = resolveVehicleId();
+  if (!vehicleId) return false;
+  const selected = store
+    .get()
+    .tires.filter(
+      (tire) =>
+        tire.vehicleId === vehicleId &&
+        tire.status === "active" &&
+        state.replaceSelection.includes(tire.id),
+    );
+  return pairReplaceTarget(selected) != null;
+}
+
+/** ثبت جفتی / ثبت تکتی choice; same pattern-row markup as the install form. */
+function replaceModeHtml(pairMode: boolean): string {
+  const option = (value: "pair" | "single", labelKey: MessageKey): string => `
+    <label class="tire-pattern">
+      <input type="radio" name="replaceMode" value="${value}" class="js-replace-mode" ${
+        (value === "pair") === pairMode ? "checked" : ""
+      } />
+      <span>${t(labelKey)}</span>
+    </label>`;
+  return `
+    <div class="field">
+      <span class="field__label">${t("tires.installMode")}</span>
+      <div class="tire-patterns">
+        ${option("pair", "tires.installModePair")}
+        ${option("single", "tires.installModeSingle")}
+      </div>
+    </div>
+  `;
+}
+
+/** One form for both new tires: same fields and price rule as the pair install. */
+function pairReplacementBlockHtml(pair: { axle: TireAxle; tires: Tire[] }): string {
+  const axleName = pair.axle === "front" ? t("tires.axleFront") : t("tires.axleRear");
+  return `
+    <section class="tire-replace-block card">
+      <h3 class="card__title">${t("tires.newTireInfo")} — ${axleName}</h3>
+      <div class="tire-pair-box" role="group" aria-label="${t("tires.pairPositions")}">
+        ${pair.tires
+          .map(
+            (tire) => `<div class="tire-pair-box__row">
+              <span class="tire-pair-box__key">${getTirePositionDisplayName(
+                tire.currentPosition,
+              )}</span>
+              <span class="tire-pair-box__value">${escHtml(tire.brand)}${
+                tire.model ? ` ${escHtml(tire.model)}` : ""
+              }</span>
+            </div>`,
+          )
+          .join("")}
+      </div>
+      ${newTireFieldsHtml("new-pair", "pair")}
+    </section>
+  `;
+}
+
 function replaceModalHtml(): string {
   const dataset = store.get();
   const vehicleId = resolveVehicleId()!;
@@ -1169,6 +1244,18 @@ function replaceModalHtml(): string {
     `;
   }
   const selected = active.filter((tire) => state.replaceSelection.includes(tire.id));
+  const pair = pairReplaceTarget(selected);
+  const pairMode = pair != null && state.replacePairMode;
+  // Only a tire of the same axle can join a lone selection, and only after a click.
+  const mate =
+    selected.length === 1
+      ? active.find(
+          (tire) =>
+            tire.id !== selected[0].id &&
+            axleOf(tire.currentPosition) !== null &&
+            axleOf(tire.currentPosition) === axleOf(selected[0].currentPosition),
+        )
+      : undefined;
 
   return `
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.replaceTitle")}">
@@ -1198,9 +1285,30 @@ function replaceModalHtml(): string {
           </div>
         </div>
 
-        ${selected
-          .map((tire) => replacementBlockHtml(tire))
-          .join("")}
+        ${pair != null ? replaceModeHtml(pairMode) : ""}
+        ${
+          // A brief reason when the pair option cannot be offered.
+          selected.length > 1 && pair == null
+            ? `<p class="tire-muted tire-replace-note">${t("tires.replacePairUnavailable")}</p>`
+            : ""
+        }
+        ${
+          mate
+            ? `<div class="tire-replace-suggest">
+                 <span class="tire-muted">${t("tires.replaceAddMateHint")}</span>
+                 <button type="button" class="btn btn--text js-replace-add-mate"
+                   data-id="${escHtml(mate.id)}">${t("tires.replaceAddMate")} — ${getTirePositionDisplayName(
+                     mate.currentPosition,
+                   )}</button>
+               </div>`
+            : ""
+        }
+
+        ${
+          pairMode && pair != null
+            ? pairReplacementBlockHtml(pair)
+            : selected.map((tire) => replacementBlockHtml(tire)).join("")
+        }
 
         <div class="form__grid">
           <div class="field">
@@ -1235,7 +1343,6 @@ function replaceModalHtml(): string {
 
 function replacementBlockHtml(tire: Tire): string {
   const prefix = `new-${tire.id}`;
-  const condition = formValue(`${prefix}-condition`, "new");
   return `
     <section class="tire-replace-block card">
       <h3 class="card__title">${escHtml(tire.brand)} — ${getTirePositionDisplayName(
@@ -1243,6 +1350,19 @@ function replacementBlockHtml(tire: Tire): string {
       )}</h3>
       <p class="tire-muted">${t("tires.replaceInactiveHint")}</p>
       <p class="field__label">${t("tires.newTireInfo")}</p>
+      ${newTireFieldsHtml(prefix, "single")}
+    </section>
+  `;
+}
+
+/**
+ * The new-tire fields shared by the single and the paired replacement block:
+ * same fields, names and price rule as the install forms.
+ */
+function newTireFieldsHtml(prefix: string, mode: "single" | "pair"): string {
+  const condition = formValue(`${prefix}-condition`, "new");
+  const priceName = mode === "pair" ? `${prefix}-total` : `${prefix}-price`;
+  return `
       <div class="form__grid">
         <div class="field">
           <label class="field__label" for="${prefix}-brand">${t("tires.brand")}</label>
@@ -1274,9 +1394,17 @@ function replacementBlockHtml(tire: Tire): string {
             : ""
         }
         <div class="field">
-          <label class="field__label" for="${prefix}-price">${t("tires.price")}</label>
-          <input class="field__input" id="${prefix}-price" name="${prefix}-price" type="number"
-            inputmode="numeric" min="0" step="1" value="${escHtml(formValue(`${prefix}-price`))}" />
+          <label class="field__label" for="${priceName}">${
+            mode === "pair" ? t("tires.pairTotalPrice") : t("tires.price")
+          }</label>
+          <input class="field__input${mode === "pair" ? " js-pair-total" : ""}" id="${priceName}"
+            name="${priceName}" type="number" inputmode="numeric" min="0" step="1"
+            value="${escHtml(formValue(priceName))}" />
+          ${
+            mode === "pair"
+              ? `<p class="field__hint">${t("tires.pairPerTire")}: <span id="tire-pair-per-tire">—</span></p>`
+              : ""
+          }
         </div>
         <div class="field">
           <label class="field__label" for="${prefix}-lifespan">${t("tires.lifespan")}</label>
@@ -1285,7 +1413,6 @@ function replacementBlockHtml(tire: Tire): string {
             value="${escHtml(formValue(`${prefix}-lifespan`, String(DEFAULT_TIRE_LIFESPAN_KM)))}" />
         </div>
       </div>
-    </section>
   `;
 }
 
@@ -1605,6 +1732,7 @@ function bind(container: HTMLElement): void {
     button.addEventListener("click", () => {
       closeForm();
       state.replaceSelection = [];
+      state.replacePairMode = false;
       state.modal = { kind: "replace" };
       redraw(container);
     });
@@ -1698,6 +1826,7 @@ function bind(container: HTMLElement): void {
     button.addEventListener("click", () => {
       closeForm();
       state.replaceSelection = [button.dataset.id ?? ""];
+      state.replacePairMode = false;
       state.modal = { kind: "replace" };
       redraw(container);
     });
@@ -1758,6 +1887,26 @@ function bind(container: HTMLElement): void {
       state.replaceSelection = input.checked
         ? [...new Set([...state.replaceSelection, id])]
         : state.replaceSelection.filter((candidate) => candidate !== id);
+      // Paired mode only survives while the two tires stay on one axle.
+      state.replacePairMode = state.replacePairMode && replacePairIsAvailable();
+      state.error = "";
+      redraw(container);
+    });
+  });
+  container.querySelectorAll<HTMLInputElement>(".js-replace-mode").forEach((input) => {
+    input.addEventListener("change", () => {
+      state.replacePairMode = input.value === "pair" && replacePairIsAvailable();
+      state.error = "";
+      redraw(container);
+    });
+  });
+  // The suggested tire joins only after this click; nothing is added alone.
+  container.querySelectorAll<HTMLButtonElement>(".js-replace-add-mate").forEach((button) => {
+    button.addEventListener("click", () => {
+      const id = button.dataset.id;
+      if (!id) return;
+      state.replaceSelection = [...new Set([...state.replaceSelection, id])];
+      state.replacePairMode = replacePairIsAvailable();
       state.error = "";
       redraw(container);
     });
@@ -2047,20 +2196,55 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
     return fail(container, t("tires.selectTires"));
   }
 
-  const replacements: TireReplacement[] = state.replaceSelection.map((oldTireId) => ({
-    oldTireId,
-    newTire: {
-      brand: String(data.get(`new-${oldTireId}-brand`) ?? "").trim(),
+  // Paired mode writes one shared new-tire spec for both wheels; the total
+  // price is split per tire, like ثبت جفتی in the install form.
+  const selected = store
+    .get()
+    .tires.filter(
+      (tire) =>
+        tire.vehicleId === vehicleId &&
+        tire.status === "active" &&
+        state.replaceSelection.includes(tire.id),
+    );
+  const pair = state.replacePairMode ? pairReplaceTarget(selected) : null;
+  let replacements: TireReplacement[];
+  let totalCost: number | null;
+  if (pair != null) {
+    const totalPrice = numberOrNull(data.get("new-pair-total"));
+    const perTirePrice = totalPrice != null ? Math.round(totalPrice / 2) : null;
+    const newTire = {
+      brand: String(data.get("new-pair-brand") ?? "").trim(),
       model: null,
-      dotCode: String(data.get(`new-${oldTireId}-dot`) ?? "").trim() || null,
-      purchasePrice: numberOrNull(data.get(`new-${oldTireId}-price`)),
+      dotCode: String(data.get("new-pair-dot") ?? "").trim() || null,
+      purchasePrice: perTirePrice,
       expectedLifespanKm:
-        numberOrNull(data.get(`new-${oldTireId}-lifespan`)) ?? DEFAULT_TIRE_LIFESPAN_KM,
-      condition: readCondition(data.get(`new-${oldTireId}-condition`)),
-      previousKilometers: numberOrNull(data.get(`new-${oldTireId}-previous-km`)),
+        numberOrNull(data.get("new-pair-lifespan")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+      condition: readCondition(data.get("new-pair-condition")),
+      previousKilometers: numberOrNull(data.get("new-pair-previous-km")),
       notes: "",
-    },
-  }));
+    };
+    replacements = pair.tires.map((tire) => ({ oldTireId: tire.id, newTire }));
+    totalCost = totalPrice;
+  } else {
+    replacements = state.replaceSelection.map((oldTireId) => ({
+      oldTireId,
+      newTire: {
+        brand: String(data.get(`new-${oldTireId}-brand`) ?? "").trim(),
+        model: null,
+        dotCode: String(data.get(`new-${oldTireId}-dot`) ?? "").trim() || null,
+        purchasePrice: numberOrNull(data.get(`new-${oldTireId}-price`)),
+        expectedLifespanKm:
+          numberOrNull(data.get(`new-${oldTireId}-lifespan`)) ?? DEFAULT_TIRE_LIFESPAN_KM,
+        condition: readCondition(data.get(`new-${oldTireId}-condition`)),
+        previousKilometers: numberOrNull(data.get(`new-${oldTireId}-previous-km`)),
+        notes: "",
+      },
+    }));
+    totalCost = replacements.reduce(
+      (sum, replacement) => sum + (replacement.newTire.purchasePrice ?? 0),
+      0,
+    );
+  }
 
   try {
     replaceVehicleTires({
@@ -2068,16 +2252,14 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
       replacements,
       eventDate: String(data.get("eventDate") ?? todayIso()),
       odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
-      totalCost: replacements.reduce(
-        (sum, replacement) => sum + (replacement.newTire.purchasePrice ?? 0),
-        0,
-      ),
+      totalCost,
       notes: String(data.get("notes") ?? ""),
     });
   } catch (error) {
     return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
   }
   state.replaceSelection = [];
+  state.replacePairMode = false;
   state.modal = null;
   closeForm();
   redraw(container);

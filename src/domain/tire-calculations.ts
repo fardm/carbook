@@ -768,7 +768,8 @@ export function validateReplacement(
   // tires take the old tire's position, so this is checked by the position
   // availability rule above.
 
-  return errors;
+  // A paired entry repeats the same new-tire checks; report each reason once.
+  return [...new Set(errors)];
 }
 
 /**

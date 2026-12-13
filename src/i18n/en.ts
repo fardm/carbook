@@ -19,6 +19,10 @@ export const en = {
     ageFromProduction: "From production date",
     ageFromInstallation: "From installation date (no production date)",
     pairAxleHint: "Changing the axle moves both tires to the left and right wheels of that axle.",
+    replacePairUnavailable:
+      "Paired entry needs the two tires of one axle. These tires are recorded separately.",
+    replaceAddMateHint: "To enter a pair, also select the other tire of this axle.",
+    replaceAddMate: "Add tire",
     healthEstimateNote:
       "The health percentage is a software estimate from mileage and age, not a safety assessment. Check the tire by eye.",
   },
