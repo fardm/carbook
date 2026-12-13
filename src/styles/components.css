@@ -3701,10 +3701,14 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   padding: 3px;
   border-radius: inherit;
   pointer-events: none;
-  background: conic-gradient(
-    var(--tire-health-color) calc(var(--tire-health, 0) * 1%),
-    transparent 0
-  );
+  /* Colored part on top, neutral track below it, so the whole band keeps
+   * the same thickness as the colored part. */
+  background:
+    conic-gradient(
+      var(--tire-health-color) calc(var(--tire-health, 0) * 1%),
+      transparent 0
+    ),
+    var(--md-sys-color-outline-variant);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
@@ -3729,6 +3733,11 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 
 .tire-slot--overdue {
   --tire-health-color: var(--md-status-overdue);
+}
+
+/* Empty slots keep their plain dashed border, with no health ring. */
+.tire-slot--empty::after {
+  content: none;
 }
 
 .tire-slot--empty {
