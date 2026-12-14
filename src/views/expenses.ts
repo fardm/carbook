@@ -406,8 +406,11 @@ function expenseModalHtml(): string {
   const actions = editing
     ? `
         <div class="form__actions" style="display:flex;justify-content:space-between;width:100%;gap:8px;">
-          <button type="button" class="btn btn--text btn--danger js-expense-delete" aria-label="حذف"><span data-icon="trash-2"></span></button>
-          <button type="submit" class="btn btn--filled js-expense-save">${submitLabel}</button>
+          <div style="display:flex;gap:8px;">
+            <button type="submit" class="btn btn--filled js-expense-save">ثبت</button>
+            <button type="button" class="btn btn--text js-expense-back">بازگشت</button>
+          </div>
+          <button type="button" class="btn btn--text btn--danger js-expense-delete" aria-label="حذف"><span data-icon="trash-2"></span> حذف</button>
         </div>`
     : `
         <div class="form__actions">
@@ -624,6 +627,11 @@ function bind(container: HTMLElement): void {
   });
 
   container.querySelector(".js-expense-cancel")?.addEventListener("click", () => {
+    state.expenseForm = null;
+    state.expenseFormValues = {};
+    rerender();
+  });
+  container.querySelector(".js-expense-back")?.addEventListener("click", () => {
     state.expenseForm = null;
     state.expenseFormValues = {};
     rerender();

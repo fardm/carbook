@@ -1,4 +1,5 @@
 import { CURRENT_VERSION } from "../domain/defaults";
+import { migrateRepairsInDataset } from "./repository";
 import { isIsoDate } from "../domain/odometer";
 import { isValidProductionYear } from "../domain/vehicle";
 import type { Dataset } from "../domain/types";
@@ -64,7 +65,18 @@ const TOP_LEVEL_FIELDS = [
   "tireEventItems",
   "repairs",
   "repairHistory",
+] as const;
+
+// Standalone "other" expense collections. A backup may store them under any
+// of these keys (or several at once); import merges them all (dedup by id)
+// so no record is lost, and export keeps them in sync.
+const EXPENSE_ALIAS_KEYS = [
   "expenses",
+  "otherExpenses",
+  "expenseHistory",
+  "otherExpenseHistory",
+  "customExpenses",
+  "manualExpenses",
 ] as const;
 
 const TIRE_POSITIONS = ["front_left", "front_right", "rear_left", "rear_right", "spare"] as const;
@@ -146,7 +158,9 @@ export function validateImportText(text: string): ImportResult {
     issues.push({ path: "version", kind: "invalidValue" });
     return { ok: false, issues };
   }
-  if (parsed.version !== CURRENT_VERSION) {
+  // v14 is the immediately previous schema (pre-expenses); it is migrated to
+  // v15 on import, mirroring loadFromString's defensive migration path.
+  if (parsed.version !== CURRENT_VERSION && parsed.version !== CURRENT_VERSION - 1) {
     issues.push({ path: "version", kind: "unsupportedVersion" });
     return { ok: false, issues };
   }
@@ -183,8 +197,12 @@ export function validateImportText(text: string): ImportResult {
   validateRepairs(raw.repairs, vehicleIds, repairIds, issues);
   validateRepairHistory(raw.repairHistory, vehicleIds, repairIds, issues);
 
-  const expenseIds = new Set<string>();
-  validateExpenses(raw.expenses, vehicleIds, expenseIds, issues);
+  for (const key of EXPENSE_ALIAS_KEYS) {
+    if (key in raw) {
+      const seenIds = new Set<string>();
+      validateExpenses(raw[key], vehicleIds, seenIds, issues, key);
+    }
+  }
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -575,7 +593,8 @@ function checkVehicleField(
 
 /** Builds the typed dataset. Only called when validation passed. */
 function assembleDataset(raw: Record<string, unknown>): Dataset {
-  return {
+  const mergedExpenses = mergeExpenseAliases(raw);
+  const dataset: Dataset = {
     version: CURRENT_VERSION,
     exportedAt: raw.exportedAt as string | null,
     vehicles: raw.vehicles as Dataset["vehicles"],
@@ -595,12 +614,12 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
     tireEvents: raw.tireEvents as Dataset["tireEvents"],
     repairs: raw.repairs as Dataset["repairs"],
     repairHistory: raw.repairHistory as Dataset["repairHistory"],
-    expenses: raw.expenses as Dataset["expenses"],
-    otherExpenses: raw.expenses as Dataset["expenses"],
-    expenseHistory: raw.expenses as Dataset["expenses"],
-    otherExpenseHistory: raw.expenses as Dataset["expenses"],
-    customExpenses: raw.expenses as Dataset["expenses"],
-    manualExpenses: raw.expenses as Dataset["expenses"],
+    expenses: mergedExpenses,
+    otherExpenses: mergedExpenses,
+    expenseHistory: mergedExpenses,
+    otherExpenseHistory: mergedExpenses,
+    customExpenses: mergedExpenses,
+    manualExpenses: mergedExpenses,
     tireEventItems: (raw.tireEventItems as Dataset["tireEventItems"]).map((item) => ({
       ...item,
       newStatus:
@@ -611,6 +630,26 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
             : "inactive",
     })),
   };
+  return migrateRepairsInDataset(dataset);
+}
+
+/** Merges all expense alias collections, deduping by id (first wins), so an
+ *  import never drops records stored under a non-canonical key. */
+function mergeExpenseAliases(raw: Record<string, unknown>): Dataset["expenses"] {
+  const seen = new Set<string>();
+  const out: Dataset["expenses"] = [];
+  for (const key of EXPENSE_ALIAS_KEYS) {
+    const list = raw[key];
+    if (!Array.isArray(list)) continue;
+    for (const row of list) {
+      if (!isRecord(row)) continue;
+      const id = typeof row.id === "string" ? row.id : "";
+      if (id !== "" && seen.has(id)) continue;
+      if (id !== "") seen.add(id);
+      out.push(row as unknown as Dataset["expenses"][number]);
+    }
+  }
+  return out;
 }
 
 function validateTires(
@@ -754,8 +793,9 @@ function validateExpenses(
   vehicleIds: Set<string>,
   seenIds: Set<string>,
   issues: ImportIssue[],
+  field: string = "expenses",
 ): void {
-  forEachRow(raw, "expenses", issues, (row, path) => {
+  forEachRow(raw, field, issues, (row, path) => {
     checkId(row, path, seenIds, issues);
     checkVehicleField(row, path, vehicleIds, issues);
     checkField(issues, row, "title", `${path}.title`, { type: "string", nonEmpty: true });

@@ -421,11 +421,14 @@ function normalize(raw: Record<string, unknown>): Dataset {
     customExpenses: [],
     manualExpenses: [],
   };
-  out.otherExpenses = out.expenses;
-  out.expenseHistory = out.expenses;
-  out.otherExpenseHistory = out.expenses;
-  out.customExpenses = out.expenses;
-  out.manualExpenses = out.expenses;
+  // Keep every alias as its own array (not one shared reference) so that
+  // views which update all aliases do not duplicate records in a single
+  // array. All aliases carry the same merged, deduped collection.
+  out.otherExpenses = [...out.expenses];
+  out.expenseHistory = [...out.expenses];
+  out.otherExpenseHistory = [...out.expenses];
+  out.customExpenses = [...out.expenses];
+  out.manualExpenses = [...out.expenses];
   // Idempotent migration of moved service items into repairs.
   return migrateRepairsInDataset(out);
 }

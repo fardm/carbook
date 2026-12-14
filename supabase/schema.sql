@@ -251,6 +251,21 @@ create trigger profiles_touch_updated_at
   for each row execute function public.touch_profiles_updated_at();
 
 -- ---------------------------------------------------------------------------
+-- expenses  (standalone "other" expenses / هزینهٔ سایر)
+-- ---------------------------------------------------------------------------
+create table if not exists public.expenses (
+  id          uuid primary key,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  vehicle_id  uuid references public.vehicles (id) on delete cascade,
+  title       text not null,
+  amount      numeric not null,
+  notes       text not null default '',
+  date        date not null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
 -- Helper: predictable policy names + ownership predicates
 -- ---------------------------------------------------------------------------
 do $$
@@ -308,20 +323,6 @@ create index if not exists repair_history_repair_id_idx    on public.repair_hist
 create index if not exists expenses_user_id_idx           on public.expenses (user_id);
 create index if not exists expenses_vehicle_id_idx       on public.expenses (vehicle_id);
 
--- ---------------------------------------------------------------------------
--- expenses  (standalone "other" expenses / هزینهٔ سایر)
--- ---------------------------------------------------------------------------
-create table if not exists public.expenses (
-  id          uuid primary key,
-  user_id     uuid not null references auth.users (id) on delete cascade,
-  vehicle_id  uuid references public.vehicles (id) on delete cascade,
-  title       text not null,
-  amount      numeric not null,
-  notes       text not null default '',
-  date        date not null,
-  created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
-);
 create index if not exists reminders_user_id_idx           on public.reminders (user_id);
 create index if not exists tires_user_id_idx               on public.tires (user_id);
 create index if not exists tires_vehicle_id_idx            on public.tires (vehicle_id);
