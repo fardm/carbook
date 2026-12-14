@@ -141,18 +141,82 @@ export class SupabaseRepository implements AsyncRepository {
     await this.deleteMissing(CLOUD_TABLES.reminders, rows.map((r) => r.id));
   }
 
-  /** Tire rows are written parent-first (tires → events → items) and deleted
-   * child-first, so foreign keys always resolve during a full-dataset save. */
+  /**
+   * Tire rows are written parent-first (tires → events → items) and deleted
+   * child-first, so foreign keys always resolve during a full-dataset save.
+   *
+   * A rotation swaps two active tires between their positions. The unique
+   * indexes `tires_active_position_unique` / `tires_active_spare_unique` are
+   * checked row by row inside ONE upsert statement, so writing the swapped
+   * rows together fails even though the final layout is valid. Rows whose
+   * slot changes are therefore set inactive first (freeing every position),
+   * then the final rows are upserted. A failed upsert puts those statuses
+   * back. The constraints themselves are never touched.
+   */
   private async saveTires(dataset: Dataset): Promise<void> {
     const tireRows = datasetToTireRows(dataset, this.userId);
     const eventRows = datasetToTireEventRows(dataset, this.userId);
     const itemRows = datasetToTireEventItemRows(dataset, this.userId);
-    if (tireRows.length > 0) await this.upsert(CLOUD_TABLES.tires, tireRows);
+    const released = await this.releaseChangedPositions(tireRows);
+    try {
+      if (tireRows.length > 0) await this.upsert(CLOUD_TABLES.tires, tireRows);
+    } catch (error) {
+      // The final upsert is atomic, so the cloud still holds the released
+      // rows. Put their status back before reporting the failure.
+      await this.restoreTireStatus(released).catch(() => undefined);
+      throw error;
+    }
     if (eventRows.length > 0) await this.upsert(CLOUD_TABLES.tireEvents, eventRows);
     if (itemRows.length > 0) await this.upsert(CLOUD_TABLES.tireEventItems, itemRows);
     await this.deleteMissing(CLOUD_TABLES.tireEventItems, itemRows.map((r) => r.id));
     await this.deleteMissing(CLOUD_TABLES.tireEvents, eventRows.map((r) => r.id));
     await this.deleteMissing(CLOUD_TABLES.tires, tireRows.map((r) => r.id));
+  }
+
+  /**
+   * Frees the positions that the incoming tire rows will claim.
+   *
+   * Every active cloud row whose final row has a different position or
+   * status is switched to inactive in one statement. Only status changes,
+   * so the row keeps its data, and the unique indexes no longer apply while
+   * the new positions are written. Returns the affected ids for rollback.
+   */
+  private async releaseChangedPositions(rows: TireRow[]): Promise<string[]> {
+    if (rows.length === 0) return [];
+    const { data, error } = await this.client
+      .from(CLOUD_TABLES.tires)
+      .select("id, current_position, status")
+      .eq("user_id", this.userId)
+      .eq("status", "active");
+    if (error) throw error;
+    const finalById = new Map(rows.map((row) => [row.id, row]));
+    const released = (
+      (data ?? []) as Array<{ id: string; current_position: string; status: string }>
+    )
+      .filter((row) => {
+        const next = finalById.get(row.id);
+        return !next || next.current_position !== row.current_position || next.status !== row.status;
+      })
+      .map((row) => row.id);
+    if (released.length === 0) return [];
+    const { error: releaseError } = await this.client
+      .from(CLOUD_TABLES.tires)
+      .update({ status: "inactive" })
+      .eq("user_id", this.userId)
+      .in("id", released);
+    if (releaseError) throw releaseError;
+    return released;
+  }
+
+  /** Undo of releaseChangedPositions after a failed tire upsert. */
+  private async restoreTireStatus(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const { error } = await this.client
+      .from(CLOUD_TABLES.tires)
+      .update({ status: "active" })
+      .eq("user_id", this.userId)
+      .in("id", ids);
+    if (error) throw error;
   }
 
   private async saveSettings(dataset: Dataset): Promise<void> {

@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Tire, TirePosition } from "../src/domain/tire-types";
-import { createRepository, type StorageBackend } from "../src/persistence/repository";
+import {
+  createRepository,
+  type Repository,
+  type StorageBackend,
+} from "../src/persistence/repository";
 import { store } from "../src/state/store";
 import { tireDetailHash } from "../src/ui/router";
 import { renderTires } from "../src/views/tires";
@@ -92,6 +96,13 @@ function mount(tireId: string): HTMLElement {
   return container;
 }
 
+/** Lets the background save (store flush) settle. */
+async function settle(): Promise<void> {
+  for (let round = 0; round < 5; round += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
 beforeAll(async () => {
   await store.ready();
 });
@@ -165,5 +176,64 @@ describe("new position field", () => {
     ];
     expect(options.map((option) => option.value)).toEqual(["spare"]);
     expect(options[0].selected).toBe(true);
+  });
+});
+
+describe("move save", () => {
+  function openMoveAndChoose(view: HTMLElement, position: string): HTMLFormElement {
+    view.querySelector<HTMLButtonElement>(".js-move-tire")!.click();
+    const select = view.querySelector<HTMLSelectElement>("#tire-move-target")!;
+    select.value = position;
+    return view.querySelector<HTMLFormElement>("#tire-move-form")!;
+  }
+
+  function submit(form: HTMLFormElement): void {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  }
+
+  it("closes at once, saves once and reports success", async () => {
+    seed([tire("t1", "front_left"), tire("t2", "front_right")]);
+    const view = mount("t1");
+    const form = openMoveAndChoose(view, "spare");
+
+    submit(form);
+
+    // The modal is gone before the backend answers.
+    expect(view.querySelector("#tire-move-form")).toBeNull();
+    // A second click on the same (detached) form must not start a new write.
+    submit(form);
+
+    await settle();
+
+    expect(store.get().tires.find((candidate) => candidate.id === "t1")!.currentPosition).toBe(
+      "spare",
+    );
+    expect(store.get().tireEvents).toHaveLength(1);
+    expect(view.textContent).toContain("جابه‌جایی لاستیک ثبت شد.");
+  });
+
+  it("brings the form back with the chosen position when the save fails", async () => {
+    seed([tire("t1", "front_left"), tire("t2", "front_right")]);
+    const failing: Repository = {
+      load: () => store.get(),
+      save: () => undefined,
+      clear: () => undefined,
+      flush: () => Promise.reject(new Error("ذخیره‌سازی ابری ناموفق بود")),
+    };
+    await store.setRepository(failing);
+
+    const view = mount("t1");
+    const form = openMoveAndChoose(view, "spare");
+    submit(form);
+    expect(view.querySelector("#tire-move-form")).toBeNull();
+
+    await settle();
+
+    expect(view.querySelector("#tire-move-form")).not.toBeNull();
+    expect(view.querySelector<HTMLSelectElement>("#tire-move-target")!.value).toBe("spare");
+    expect(view.textContent).toContain("ذخیره‌سازی ابری ناموفق بود");
+    expect(store.get().tires.find((candidate) => candidate.id === "t1")!.currentPosition).toBe(
+      "front_left",
+    );
   });
 });

@@ -1552,6 +1552,11 @@ function moveModalHtml(tireId: string): string {
   const targets = ALL_TIRE_POSITIONS.filter((pos) => pos !== tire.currentPosition);
   const freeTargets = targets.filter((pos) => !occupied.has(pos));
   const noFreeTarget = freeTargets.length === 0;
+  // Keep the user's choice when a failed save reopens this form.
+  const savedTarget = formValue("toPosition", freeTargets[0] ?? "");
+  const selectedTarget = freeTargets.includes(savedTarget as TirePosition)
+    ? savedTarget
+    : (freeTargets[0] ?? "");
   return `
     <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.moveTitle")}">
       <form id="tire-move-form" class="form" novalidate>
@@ -1565,7 +1570,7 @@ function moveModalHtml(tireId: string): string {
                 (pos) =>
                   `<option value="${pos}" ${
                     occupied.has(pos) ? "disabled" : ""
-                  }${pos === freeTargets[0] ? " selected" : ""}>${getTirePositionDisplayName(
+                  }${pos === selectedTarget ? " selected" : ""}>${getTirePositionDisplayName(
                     pos,
                   )}${occupied.has(pos) ? ` — ${t("tires.positionOccupied")}` : ""}</option>`,
               )
@@ -2387,21 +2392,21 @@ async function submitEdit(container: HTMLElement, form: HTMLFormElement): Promis
 
 async function submitMove(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.modal?.kind !== "move") return;
+  const tireId = state.modal.tireId;
   const data = new FormData(form);
-  try {
-    await moveVehicleTire({
-      tireId: state.modal.tireId,
-      toPosition: String(data.get("toPosition") ?? "") as TirePosition,
-      eventDate: String(data.get("eventDate") ?? todayIso()),
-      odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
-      notes: "",
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      moveVehicleTire({
+        tireId,
+        toPosition: String(data.get("toPosition") ?? "") as TirePosition,
+        eventDate: String(data.get("eventDate") ?? todayIso()),
+        odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
+        notes: "",
+      }),
+    t("tires.moveSaved"),
+  );
 }
 
 async function submitDeactivate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
