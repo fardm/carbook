@@ -148,7 +148,13 @@ export function tireMileageKm(
     // A wheel position that is not being retired opens a new interval.
     const onWheel = item.toPosition != null && item.toPosition !== "spare";
     if (onWheel && item.newStatus !== "inactive") {
-      mountedAtOdometer = event.odometerAtEvent;
+      // The purchase/install event's starting odometer follows the tire's
+      // (possibly corrected) installationOdometer, so an edited value is
+      // reflected in usage without rewriting event history.
+      mountedAtOdometer =
+        event.eventType === "purchase_install"
+          ? tire.installationOdometer
+          : event.odometerAtEvent;
     }
   }
 
