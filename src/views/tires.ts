@@ -1356,7 +1356,6 @@ function replaceModalHtml(): string {
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.replaceTitle")}">
       <form id="tire-replace-form" class="form" novalidate>
         <div class="form__title">${t("tires.replaceTitle")}</div>
-        <p class="tire-muted">${t("tires.replaceHint")}</p>
         <div class="field">
           <span class="field__label">${t("tires.selectTires")}</span>
           ${replacePickerHtml(vehicleId)}
