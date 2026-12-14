@@ -599,6 +599,8 @@ export const fa = {
     pairPerTire: "قیمت هر لاستیک",
     submitPair: "ثبت دو لاستیک",
     pairSaved: "دو لاستیک ثبت و نصب شد.",
+    installSaved: "لاستیک ثبت و نصب شد.",
+    replaceSaved: "جایگزینی لاستیک ثبت شد.",
     errorPairConfirm: "برای جایگزینی لاستیک‌های فعلی، تأیید را بزنید.",
     brandPlaceholder: "مثلاً میشلن",
     modelPlaceholder: "مثلاً Pilot Sport",

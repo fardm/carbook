@@ -82,6 +82,8 @@ interface TiresViewState {
   vehicleMenuOpen: boolean;
   /** Detail-page Operations menu is open (same pattern as the services page). */
   detailMenuOpen: boolean;
+  /** True while a tire save is in flight; blocks a second submit. */
+  saving: boolean;
 }
 
 const state: TiresViewState = {
@@ -97,6 +99,7 @@ const state: TiresViewState = {
   pairAxle: null,
   vehicleMenuOpen: false,
   detailMenuOpen: false,
+  saving: false,
 };
 
 const EVENT_LABELS: Record<TireEvent["eventType"], MessageKey> = {
@@ -124,12 +127,18 @@ const CONDITION_LABELS: Record<TireCondition, MessageKey> = {
   used: "tires.conditionUsed",
 };
 
+/** Incremented on every mount; a save that finishes after the user left the
+ * page must not reopen its form on the next page. */
+let activeViewToken = 0;
+
 export function renderTires(container: HTMLElement): () => void {
+  activeViewToken += 1;
   state.modal = null;
   state.error = "";
   state.reminderNotice = "";
   state.vehicleMenuOpen = false;
   state.detailMenuOpen = false;
+  state.saving = false;
   state.installMode = "single";
   state.pairAxle = null;
   state.replacePairMode = false;
@@ -890,6 +899,9 @@ function installModalHtml(): string {
     (pos) => activeTireAt(dataset, vehicleId, pos) == null,
   );
   const selected = freePositions.includes(position) ? position : freePositions[0];
+  // A value typed before a failed save wins, so the form comes back as left.
+  const remembered = formValue("position") as TirePosition;
+  const chosenPosition = freePositions.includes(remembered) ? remembered : selected;
   return `
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.installTitle")}">
       <form id="tire-install-form" class="form" novalidate>
@@ -943,7 +955,7 @@ function installModalHtml(): string {
                        .map(
                          (pos) =>
                            `<option value="${pos}" ${
-                             pos === selected ? "selected" : ""
+                             pos === chosenPosition ? "selected" : ""
                            }>${getTirePositionDisplayName(pos)}</option>`,
                        )
                        .join("")}
@@ -1841,6 +1853,9 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLInputElement>('input[name="installMode"]').forEach((input) => {
     input.addEventListener("change", () => {
       state.installMode = input.value === "pair" ? "pair" : "single";
+      // Leaving paired mode drops a hand-picked axle, so a later pair choice
+      // follows the clicked wheel again instead of a stale axle.
+      if (state.installMode === "single") state.pairAxle = null;
       state.error = "";
       redraw(container);
     });
@@ -1941,6 +1956,69 @@ function bind(container: HTMLElement): void {
     event.preventDefault();
     void submitReactivate(container, event.currentTarget as HTMLFormElement);
   });
+}
+
+/** Copies every field of the form into state.formValues, so a failed save can
+ * reopen the very same form with the values the user typed. */
+function rememberFormValues(form: HTMLFormElement): void {
+  new FormData(form).forEach((value, name) => {
+    if (typeof value === "string") state.formValues[name] = value;
+  });
+}
+
+/**
+ * Saves after closing the form at once.
+ *
+ * The old handlers awaited the backend while the modal stayed mounted, so the
+ * optimistic store write re-rendered the form against its own new tires (a
+ * paired install then showed the "active tire on this axle" warning) and a
+ * second click started a duplicate write. Here the modal closes first, one
+ * save runs, and the result decides what the user sees: a success notice, or
+ * the same form with its values and the real error for another try.
+ */
+async function saveWithForm(
+  container: HTMLElement,
+  form: HTMLFormElement,
+  run: () => Promise<unknown>,
+  successMessage: string,
+  onSuccess?: () => void,
+): Promise<void> {
+  if (state.saving) return;
+  const modal = state.modal;
+  const token = activeViewToken;
+  rememberFormValues(form);
+  state.saving = true;
+  state.error = "";
+  state.modal = null;
+  redraw(container);
+  try {
+    await run();
+  } catch (error) {
+    state.saving = false;
+    // The user moved to another page meanwhile: keep the closed form closed.
+    if (token !== activeViewToken) return;
+    state.modal = modal;
+    state.error = error instanceof Error ? error.message : t("tires.errorGeneric");
+    redraw(container);
+    return;
+  }
+  state.saving = false;
+  if (token !== activeViewToken) return;
+  onSuccess?.();
+  closeForm();
+  state.reminderNotice = successMessage;
+  redraw(container);
+}
+
+/** True when an active tire of the vehicle sits on one of the axle's wheels. */
+function axleHasActiveTire(
+  dataset: ReturnType<typeof store.get>,
+  vehicleId: string | null,
+  axle: TireAxle,
+): boolean {
+  return AXLE_POSITIONS[axle].some(
+    (position) => activeTireAt(dataset, vehicleId, position) != null,
+  );
 }
 
 function captureValue(event: Event): void {
@@ -2065,39 +2143,40 @@ function fail(container: HTMLElement, message: string): void {
 }
 
 async function submitInstall(container: HTMLElement, form: HTMLFormElement): Promise<void> {
+  if (state.saving) return;
   if (state.installMode === "pair") return submitPairInstall(container, form);
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
-  try {
-    await createTire({
-      vehicleId,
-      brand,
-      // The install form no longer asks for a model; the field stays null.
-      model: null,
-      dotCode: String(data.get("dotCode") ?? "").trim() || null,
-      installationDate: String(data.get("installationDate") ?? todayIso()),
-      installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
-      purchasePrice: numberOrNull(data.get("purchasePrice")),
-      expectedLifespanKm:
-        numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
-      condition: readCondition(data.get("condition")),
-      previousKilometers: numberOrNull(data.get("previousKilometers")),
-      position: String(data.get("position") ?? "front_left") as TirePosition,
-      notes: String(data.get("notes") ?? ""),
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      createTire({
+        vehicleId,
+        brand,
+        // The install form no longer asks for a model; the field stays null.
+        model: null,
+        dotCode: String(data.get("dotCode") ?? "").trim() || null,
+        installationDate: String(data.get("installationDate") ?? todayIso()),
+        installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
+        purchasePrice: numberOrNull(data.get("purchasePrice")),
+        expectedLifespanKm:
+          numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+        condition: readCondition(data.get("condition")),
+        previousKilometers: numberOrNull(data.get("previousKilometers")),
+        position: String(data.get("position") ?? "front_left") as TirePosition,
+        notes: String(data.get("notes") ?? ""),
+      }),
+    t("tires.installSaved"),
+  );
 }
 
 /** Paired install: two identical tires on one axle, one shared event. */
 async function submitPairInstall(container: HTMLElement, form: HTMLFormElement): Promise<void> {
+  if (state.saving) return;
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -2115,37 +2194,32 @@ async function submitPairInstall(container: HTMLElement, form: HTMLFormElement):
           : null));
   if (axle == null) return fail(container, t("tires.errorGeneric"));
   const positions = [...AXLE_POSITIONS[axle]];
-  const dataset = store.get();
-  const occupied = positions.some(
-    (position) => activeTireAt(dataset, vehicleId, position) != null,
-  );
-  if (occupied && data.get("confirmReplace") == null) {
+  // Only a real active tire on THIS axle needs the replacement confirmation.
+  if (axleHasActiveTire(store.get(), vehicleId, axle) && data.get("confirmReplace") == null) {
     return fail(container, t("tires.errorPairConfirm"));
   }
 
-  try {
-    await createTirePair({
-      vehicleId,
-      brand,
-      model: null,
-      dotCode: String(data.get("dotCode") ?? "").trim() || null,
-      installationDate: String(data.get("installationDate") ?? todayIso()),
-      installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
-      totalPrice: numberOrNull(data.get("totalPrice")),
-      expectedLifespanKm:
-        numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
-      condition: readCondition(data.get("condition")),
-      previousKilometers: numberOrNull(data.get("previousKilometers")),
-      positions,
-      notes: String(data.get("notes") ?? ""),
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  state.reminderNotice = t("tires.pairSaved");
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      createTirePair({
+        vehicleId,
+        brand,
+        model: null,
+        dotCode: String(data.get("dotCode") ?? "").trim() || null,
+        installationDate: String(data.get("installationDate") ?? todayIso()),
+        installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
+        totalPrice: numberOrNull(data.get("totalPrice")),
+        expectedLifespanKm:
+          numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+        condition: readCondition(data.get("condition")),
+        previousKilometers: numberOrNull(data.get("previousKilometers")),
+        positions,
+        notes: String(data.get("notes") ?? ""),
+      }),
+    t("tires.pairSaved"),
+  );
 }
 
 async function submitRotate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
@@ -2190,6 +2264,7 @@ async function submitRotate(container: HTMLElement, form: HTMLFormElement): Prom
 }
 
 async function submitReplace(container: HTMLElement, form: HTMLFormElement): Promise<void> {
+  if (state.saving) return;
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -2247,23 +2322,24 @@ async function submitReplace(container: HTMLElement, form: HTMLFormElement): Pro
     );
   }
 
-  try {
-    await replaceVehicleTires({
-      vehicleId,
-      replacements,
-      eventDate: String(data.get("eventDate") ?? todayIso()),
-      odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
-      totalCost,
-      notes: String(data.get("notes") ?? ""),
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.replaceSelection = [];
-  state.replacePairMode = false;
-  state.modal = null;
-  closeForm();
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      replaceVehicleTires({
+        vehicleId,
+        replacements,
+        eventDate: String(data.get("eventDate") ?? todayIso()),
+        odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
+        totalCost,
+        notes: String(data.get("notes") ?? ""),
+      }),
+    t("tires.replaceSaved"),
+    () => {
+      state.replaceSelection = [];
+      state.replacePairMode = false;
+    },
+  );
 }
 
 async function submitEdit(container: HTMLElement, form: HTMLFormElement): Promise<void> {
