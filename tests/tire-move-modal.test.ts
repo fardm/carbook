@@ -278,6 +278,99 @@ describe("move save", () => {
   });
 });
 
+describe("manual rotation board", () => {
+  /** The rotate button lives on the tires list page. */
+  function mountList(): HTMLElement {
+    window.location.hash = "#/tires";
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    stop = renderTires(container);
+    return container;
+  }
+
+  function openManual(view: HTMLElement): void {
+    view.querySelector<HTMLButtonElement>(".js-rotate")!.click();
+    const radio = view.querySelector<HTMLInputElement>('input[name="pattern"][value="manual"]')!;
+    radio.checked = true;
+    radio.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  /** One pointer drag: press the tire card, release it on a position slot. */
+  function dragTo(view: HTMLElement, tireId: string, position: TirePosition): void {
+    const card = view.querySelector<HTMLElement>(
+      `.js-tire-drag[data-tire-id="${tireId}"]`,
+    )!;
+    card.dispatchEvent(
+      new MouseEvent("pointerdown", { bubbles: true, cancelable: true, clientX: 0, clientY: 0 }),
+    );
+    view
+      .querySelector<HTMLElement>(`[data-drop-position="${position}"]`)!
+      .dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 0, clientY: 0 }));
+  }
+
+  it("shows draggable cards with brand and display code instead of selects", () => {
+    seed([tire("t1", "front_left"), tire("t2", "front_right")]);
+    const view = mountList();
+    openManual(view);
+
+    expect(view.querySelectorAll("select.js-manual-target")).toHaveLength(0);
+    const cards = [...view.querySelectorAll<HTMLElement>(".js-tire-drag")];
+    expect(cards).toHaveLength(2);
+    expect(cards[0].dataset.tireId).toBe("t1");
+    expect(cards[0].textContent).toContain("Brand-t1");
+    expect(cards[0].textContent).toMatch(/T-\d+/);
+    expect(cards[0].textContent).not.toContain("کیلومتر");
+  });
+
+  it("swaps two tires when one is dropped on the other", async () => {
+    seed([tire("t1", "front_left"), tire("t2", "front_right")]);
+    const view = mountList();
+    openManual(view);
+
+    dragTo(view, "t1", "front_right");
+
+    // The board already shows the planned swap.
+    expect(
+      view
+        .querySelector<HTMLElement>('[data-drop-position="front_right"] .js-tire-drag')
+        ?.dataset.tireId,
+    ).toBe("t1");
+    expect(
+      view
+        .querySelector<HTMLElement>('[data-drop-position="front_left"] .js-tire-drag')
+        ?.dataset.tireId,
+    ).toBe("t2");
+
+    view
+      .querySelector<HTMLFormElement>("#tire-rotate-form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+
+    const tires = store.get().tires;
+    expect(tires.find((candidate) => candidate.id === "t1")!.currentPosition).toBe("front_right");
+    expect(tires.find((candidate) => candidate.id === "t2")!.currentPosition).toBe("front_left");
+    expect(store.get().tireEvents).toHaveLength(1);
+    expect(document.querySelector(".tire-toast")?.textContent).toContain(
+      "چرخش لاستیک‌ها ثبت شد.",
+    );
+  });
+
+  it("moves a tire into a free position", async () => {
+    seed([tire("t1", "front_left")]);
+    const view = mountList();
+    openManual(view);
+
+    dragTo(view, "t1", "spare");
+    view
+      .querySelector<HTMLFormElement>("#tire-rotate-form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+
+    expect(store.get().tires[0].currentPosition).toBe("spare");
+    expect(store.get().tireEvents).toHaveLength(1);
+  });
+});
+
 describe("edit, delete and restore save", () => {
   function submit(form: HTMLFormElement): void {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));

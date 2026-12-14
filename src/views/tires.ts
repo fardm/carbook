@@ -71,6 +71,8 @@ interface TiresViewState {
   replaceSelection: string[];
   /** Replace form mode for two tires of one axle: separate or paired. */
   replacePairMode: boolean;
+  /** Manual rotation: the board's planned position for each tire id. */
+  manualTargets: Record<string, TirePosition>;
   /** Install form mode: one tire or two identical tires of one axle. */
   installMode: "single" | "pair";
   /** Axle chosen by hand in paired mode; null follows the clicked wheel. */
@@ -90,6 +92,7 @@ const state: TiresViewState = {
   rotatePattern: "front_to_rear",
   replaceSelection: [],
   replacePairMode: false,
+  manualTargets: {},
   installMode: "single",
   pairAxle: null,
   vehicleMenuOpen: false,
@@ -130,6 +133,7 @@ export function renderTires(container: HTMLElement): () => void {
   state.installMode = "single";
   state.pairAxle = null;
   state.replacePairMode = false;
+  state.manualTargets = {};
   const draw = (): void => {
     container.innerHTML = tiresViewHtml();
     bind(container);
@@ -1047,14 +1051,7 @@ function rotateModalHtml(): string {
             ${patternOption("manual", "tires.patternManual", pattern)}
           </div>
         </div>
-        ${
-          pattern === "manual"
-            ? `<div class="form__grid">${active
-                .map((tire) => manualPositionField(tire))
-                .join("")}</div>
-               <p class="field__hint">${t("tires.manualHint")}</p>`
-            : preview
-        }
+        ${pattern === "manual" ? manualBoardHtml(vehicleId) : preview}
         <div class="form__grid">
           <div class="field">
             <label class="field__label" for="tire-rotate-date">${t("tires.eventDate")}</label>
@@ -1130,25 +1127,146 @@ function previewRotationRows(vehicleId: string, pattern: RotationPattern): strin
     : `<div class="box box--danger"><span data-icon="triangle-alert"></span><span>${t("tires.noTiresToRotate")}</span></div>`;
 }
 
-function manualPositionField(tire: Tire): string {
-  const key = `target-${tire.id}`;
-  const selected = formValue(key, tire.currentPosition);
+/**
+ * Manual rotation board: the same top-view car as the tires page, but each
+ * tire is a small draggable card. Dragging onto a free position moves it;
+ * dragging onto a taken one swaps the two tires. The plan lives in
+ * `state.manualTargets` until the form is submitted.
+ */
+function manualBoardHtml(vehicleId: string): string {
+  const slots = manualSlots(vehicleId);
+  const dataset = store.get();
+  const slot = (position: TirePosition) => {
+    const tire = slots[position];
+    return `
+      <div class="tire-drop${tire ? " tire-drop--filled" : " tire-drop--empty"}"
+        data-drop-position="${position}"
+        aria-label="${getTirePositionDisplayName(position)}">
+        <span class="tire-drop__position">${getTirePositionDisplayName(position)}</span>
+        ${
+          tire
+            ? `<div class="tire-drag-card js-tire-drag" data-tire-id="${escHtml(
+                tire.id,
+              )}" role="listitem" tabindex="0">
+                 <span class="tire-drag-card__brand">${escHtml(tire.brand)}</span>
+                 <span class="tire-drag-card__code">${escHtml(tireDisplayCode(dataset, tire))}</span>
+               </div>`
+            : `<span class="tire-drop__empty">${t("tires.emptyPosition")}</span>`
+        }
+      </div>`;
+  };
   return `
-    <div class="field">
-      <label class="field__label" for="${escHtml(key)}">${escHtml(tire.brand)} (${escHtml(
-        tire.id,
-      )})</label>
-      <select class="field__input js-manual-target" id="${escHtml(key)}" name="${escHtml(key)}"
-        data-tire-id="${escHtml(tire.id)}">
-        ${ALL_TIRE_POSITIONS.map(
-          (pos) =>
-            `<option value="${pos}" ${pos === selected ? "selected" : ""}>${getTirePositionDisplayName(
-              pos,
-            )}</option>`,
-        ).join("")}
-      </select>
+    <div class="tire-board">
+      <div class="tire-car">
+        <div class="tire-car__body">
+          <div class="tire-car__slot tire-car__slot--fl">${slot("front_left")}</div>
+          <div class="tire-car__slot tire-car__slot--fr">${slot("front_right")}</div>
+          <div class="tire-car__slot tire-car__slot--rl">${slot("rear_left")}</div>
+          <div class="tire-car__slot tire-car__slot--rr">${slot("rear_right")}</div>
+          <div class="tire-car__trunk">
+            <div class="tire-car__spare">${slot("spare")}</div>
+          </div>
+        </div>
+      </div>
+      <p class="field__hint">${t("tires.manualDragHint")}</p>
     </div>
   `;
+}
+
+/** Planned position per active tire of the vehicle (defaults to the real one). */
+function manualPlan(vehicleId: string): Record<string, TirePosition> {
+  const plan: Record<string, TirePosition> = {};
+  for (const tire of store.get().tires) {
+    if (tire.vehicleId !== vehicleId || tire.status !== "active") continue;
+    plan[tire.id] = state.manualTargets[tire.id] ?? tire.currentPosition;
+  }
+  return plan;
+}
+
+/** Which planned tire sits on each position of the board. */
+function manualSlots(vehicleId: string): Record<TirePosition, Tire | null> {
+  const slots: Record<TirePosition, Tire | null> = {
+    front_left: null,
+    front_right: null,
+    rear_left: null,
+    rear_right: null,
+    spare: null,
+  };
+  const plan = manualPlan(vehicleId);
+  for (const tire of store.get().tires) {
+    if (tire.vehicleId !== vehicleId || tire.status !== "active") continue;
+    const planned = plan[tire.id];
+    if (planned) slots[planned] = tire;
+  }
+  return slots;
+}
+
+/** Drops one tire on a position: a swap when the position is taken. */
+function planManualDrop(tireId: string, toPosition: TirePosition): boolean {
+  const vehicleId = resolveVehicleId();
+  if (!vehicleId) return false;
+  const plan = manualPlan(vehicleId);
+  const from = plan[tireId];
+  if (!from || from === toPosition) return false;
+  const occupantId = Object.keys(plan).find(
+    (candidate) => candidate !== tireId && plan[candidate] === toPosition,
+  );
+  if (occupantId) plan[occupantId] = from;
+  plan[tireId] = toPosition;
+  state.manualTargets = plan;
+  return true;
+}
+
+/** The drop slot under a pointer, with a fallback for environments without
+ * hit testing (tests). */
+function dropSlotAt(x: number, y: number, fallback: EventTarget | null): HTMLElement | null {
+  const hit =
+    typeof document.elementFromPoint === "function" ? document.elementFromPoint(x, y) : null;
+  const candidate = hit ?? (fallback instanceof Element ? fallback : null);
+  return candidate?.closest<HTMLElement>("[data-drop-position]") ?? null;
+}
+
+/** Pointer-based drag so one code path serves mouse and touch. */
+function bindManualDrag(container: HTMLElement): void {
+  container.querySelectorAll<HTMLElement>(".js-tire-drag").forEach((card) => {
+    card.addEventListener("pointerdown", (event) => {
+      const tireId = card.dataset.tireId;
+      if (!tireId || event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      card.classList.add("tire-drag-card--dragging");
+      const origin = card.closest<HTMLElement>("[data-drop-position]");
+      origin?.classList.add("tire-drop--origin");
+
+      const clearOver = () => {
+        container
+          .querySelectorAll(".tire-drop--over")
+          .forEach((node) => node.classList.remove("tire-drop--over"));
+      };
+      const onMove = (move: PointerEvent) => {
+        card.style.transform = `translate(${move.clientX - startX}px, ${move.clientY - startY}px)`;
+        clearOver();
+        dropSlotAt(move.clientX, move.clientY, move.target)?.classList.add(
+          "tire-drop--over",
+        );
+      };
+      const finish = (up: PointerEvent, drop: boolean) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        const slot = drop ? dropSlotAt(up.clientX, up.clientY, up.target) : null;
+        const position = slot?.dataset.dropPosition;
+        if (position) planManualDrop(tireId, position as TirePosition);
+        redraw(container);
+      };
+      const onUp = (up: PointerEvent) => finish(up, true);
+      const onCancel = (up: PointerEvent) => finish(up, false);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    });
+  });
 }
 
 /**
@@ -1718,6 +1836,7 @@ function isFreePosition(
 
 function bind(container: HTMLElement): void {
   bindConditionSelects(container);
+  bindManualDrag(container);
   // Operations menu: toggle + click-away backdrop (services page pattern).
   container.querySelectorAll<HTMLButtonElement>(".js-detail-menu-toggle").forEach((button) => {
     button.addEventListener("click", () => setTireMenuOpen(container, !state.detailMenuOpen));
@@ -1888,13 +2007,11 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLInputElement>('input[name="pattern"]').forEach((input) => {
     input.addEventListener("change", () => {
       state.rotatePattern = (input.value as RotationPattern) ?? "front_to_rear";
+      // A fresh manual board starts from the real positions.
+      state.manualTargets = {};
       redraw(container);
     });
   });
-  container.querySelectorAll<HTMLSelectElement>(".js-manual-target").forEach((select) => {
-    select.addEventListener("change", () => syncManualTargets(container));
-  });
-  syncManualTargets(container);
 
   // Replacement selection drives which new-tire blocks appear.
   container.querySelectorAll<HTMLInputElement>(".js-replace-select").forEach((input) => {
@@ -2055,23 +2172,9 @@ function bindConditionSelects(container: HTMLElement): void {
   });
 }
 
-/** Disables a target position that another tire's select already uses. */
-function syncManualTargets(container: HTMLElement): void {
-  const selects = Array.from(
-    container.querySelectorAll<HTMLSelectElement>(".js-manual-target"),
-  );
-  for (const select of selects) {
-    for (const option of Array.from(select.options)) {
-      const taken = selects.some(
-        (other) => other !== select && other.value === option.value,
-      );
-      option.disabled = taken;
-    }
-  }
-}
-
 function closeForm(): void {
   state.formValues = {};
+  state.manualTargets = {};
   state.detailMenuOpen = false;
 }
 
@@ -2233,13 +2336,13 @@ async function submitRotate(container: HTMLElement, form: HTMLFormElement): Prom
 
   let assignments = undefined;
   if (pattern === "manual") {
+    // The drag board holds the plan; only real changes become assignments.
+    const plan = manualPlan(vehicleId);
     assignments = active
       .map((tire) => ({
         tireId: tire.id,
         fromPosition: tire.currentPosition,
-        toPosition: String(
-          data.get(`target-${tire.id}`) ?? tire.currentPosition,
-        ) as TirePosition,
+        toPosition: plan[tire.id] ?? tire.currentPosition,
       }))
       .filter((assignment) => assignment.toPosition !== assignment.fromPosition);
     if (assignments.length === 0) return fail(container, t("tires.manualHint"));

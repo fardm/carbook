@@ -3716,6 +3716,94 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   }
 }
 
+/* Manual rotation board: the same car, with small draggable tire cards. */
+.tire-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-2);
+}
+
+.tire-board .tire-car {
+  padding: var(--md-space-2) 0;
+}
+
+.tire-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--md-space-1) var(--md-space-2);
+  border: 2px dashed var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-medium);
+  background: var(--md-sys-color-surface-container-lowest);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.tire-drop--filled {
+  border-style: solid;
+}
+
+/* The slot under the pointer is clear while dragging. */
+.tire-drop--over {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+}
+
+/* The tire's old slot stays visible but recedes during the drag. */
+.tire-drop--origin {
+  opacity: 0.45;
+}
+
+.tire-drop__position {
+  font-size: var(--md-typescale-label-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tire-drop__empty {
+  font-size: var(--md-typescale-label-small);
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.7;
+}
+
+.tire-drag-card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--md-space-1) var(--md-space-2);
+  border-radius: var(--md-shape-small);
+  background: var(--md-sys-color-surface-container-high);
+  box-shadow: var(--md-elevation-1);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.tire-drag-card__brand {
+  font-size: var(--md-typescale-label-medium);
+  font-weight: 600;
+}
+
+.tire-drag-card__code {
+  font-size: var(--md-typescale-label-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* While dragged: lift it, and ignore it in hit testing so the slot below is
+   found. */
+.tire-drag-card--dragging {
+  position: relative;
+  z-index: 5;
+  pointer-events: none;
+  box-shadow: var(--md-elevation-3);
+}
+
+.tire-drag-card:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
 .tire-slot {
   --tire-health-color: var(--md-status-ok);
   position: relative;
