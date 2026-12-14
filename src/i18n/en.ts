@@ -23,6 +23,8 @@ export const en = {
       "Paired entry needs the two tires of one axle. These tires are recorded separately.",
     replaceAddMateHint: "To enter a pair, also select the other tire of this axle.",
     replaceAddMate: "Add tire",
+    historyReplacedWith: "with",
+    historyReplaced: "replaced",
     healthEstimateNote:
       "The health percentage is a software estimate from mileage and age, not a safety assessment. Check the tire by eye.",
   },

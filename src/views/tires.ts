@@ -14,6 +14,7 @@ import {
   AXLE_POSITIONS,
   DEFAULT_TIRE_LIFESPAN_KM,
   getTirePositionDisplayName,
+  positionChangeLabel,
   tireDisplayCode,
   tireProductionDate,
   type TireAxle,
@@ -23,6 +24,7 @@ import {
   createTire,
   createTirePair,
   deactivateVehicleTire,
+  getEventTires,
   getInactiveTiresForVehicle,
   getTireReminder,
   getVehicleTireHistory,
@@ -479,19 +481,79 @@ function setHistoryHtml(vehicleId: string): string {
   return `<ul class="tire-history">${events.map(eventCardHtml).join("")}</ul>`;
 }
 
+/** "T-0001 میشلن" — display code plus brand, never the internal UUID. */
+function tireHistoryLabel(tireId: string): string {
+  const dataset = store.get();
+  const tire = dataset.tires.find((candidate) => candidate.id === tireId);
+  if (!tire) return escHtml(tireId);
+  return `${escHtml(tireDisplayCode(dataset, tire))} ${escHtml(tire.brand)}`;
+}
+
+/** Short, one-line description of what happened in one event. */
+function tireHistorySummary(event: TireEvent): string {
+  const items = getEventTires(event);
+
+  if (event.eventType === "purchase_install") {
+    return items.map(({ item }) => tireHistoryLabel(item.tireId)).join("، ");
+  }
+
+  if (event.eventType === "replacement") {
+    return items
+      .flatMap(({ item }) =>
+        item.newTireId
+          ? [
+              `${tireHistoryLabel(item.tireId)} ${t("tires.historyReplacedWith")} ${tireHistoryLabel(
+                item.newTireId,
+              )} ${t("tires.historyReplaced")}`,
+            ]
+          : [],
+      )
+      .join("، ");
+  }
+
+  if (event.eventType === "rotation") {
+    return items
+      .flatMap(({ item }) =>
+        item.fromPosition && item.toPosition
+          ? [
+              `${tireHistoryLabel(item.tireId)}: ${positionChangeLabel(
+                item.fromPosition,
+                item.toPosition,
+              )}`,
+            ]
+          : [],
+      )
+      .join("، ");
+  }
+
+  // Deactivation / reactivation: the tire and where it sat.
+  return items
+    .map(({ item }) => {
+      const position = item.toPosition ?? item.fromPosition;
+      return `${tireHistoryLabel(item.tireId)}${
+        position ? ` — ${getTirePositionDisplayName(position)}` : ""
+      }`;
+    })
+    .join("، ");
+}
+
 /**
- * One history row: only the event type and its date. The detailed list
- * (tires, positions, odometer, notes, cost) is deliberately left out.
+ * One compact history row: event chip, date and odometer, plus a short
+ * description. Rows are split by a divider, never by a card.
  */
 function eventCardHtml(event: TireEvent): string {
+  const summary = tireHistorySummary(event);
   return `
-    <li class="tire-history__event card">
+    <li class="tire-history__event">
       <div class="tire-history__head">
         <span class="tire-event-chip tire-event-chip--${event.eventType}">
           ${t(EVENT_LABELS[event.eventType])}
         </span>
-        <span class="tire-muted tire-history__date">${formatDate(event.eventDate)}</span>
+        <span class="tire-muted tire-history__meta">
+          ${formatDate(event.eventDate)} · ${faNum(event.odometerAtEvent)} ${t("tires.kmUnit")}
+        </span>
       </div>
+      ${summary ? `<p class="tire-history__summary">${summary}</p>` : ""}
     </li>
   `;
 }

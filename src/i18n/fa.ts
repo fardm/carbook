@@ -655,6 +655,8 @@ export const fa = {
     eventReplacement: "جایگزینی",
     eventDeactivate: "غیرفعال شدن",
     eventReactivate: "فعال‌سازی مجدد",
+    historyReplacedWith: "با",
+    historyReplaced: "جایگزین شد",
     healthy: "سالم",
     dueSoon: "به‌زودی",
     due: "زمان تعویض",

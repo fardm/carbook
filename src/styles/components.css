@@ -3891,11 +3891,23 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--md-space-2);
 }
 
+/* Flush rows, split by one thin divider — no card, no border box. */
 .tire-history__event {
-  padding: var(--md-space-3);
+  padding: var(--md-space-3) 0;
+}
+
+.tire-history__event:first-child {
+  padding-top: 0;
+}
+
+.tire-history__event:last-child {
+  padding-bottom: 0;
+}
+
+.tire-history__event + .tire-history__event {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
 }
 
 .tire-history__head {
@@ -3905,24 +3917,16 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   gap: var(--md-space-2);
 }
 
-/* Simple history rows: the date sits on the opposite edge of the chip. */
-.tire-history__date {
+/* Date and odometer sit on the opposite edge of the chip. */
+.tire-history__meta {
   margin-inline-start: auto;
   font-size: var(--md-typescale-body-small);
 }
 
-.tire-history__notes {
-  margin: var(--md-space-2) 0 0;
-}
-
-.tire-history__tires {
-  list-style: none;
-  margin: var(--md-space-2) 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--md-space-1);
+.tire-history__summary {
+  margin: var(--md-space-1) 0 0;
   font-size: var(--md-typescale-body-medium);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 .tire-event-chip {
