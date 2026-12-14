@@ -405,12 +405,12 @@ function expenseModalHtml(): string {
   const descVal = escHtml(state.expenseFormValues.description ?? "");
   const actions = editing
     ? `
-        <div class="form__actions" style="display:flex;justify-content:space-between;width:100%;gap:8px;">
-          <div style="display:flex;gap:8px;">
-            <button type="submit" class="btn btn--filled js-expense-save">ثبت</button>
-            <button type="button" class="btn btn--text js-expense-back">بازگشت</button>
-          </div>
+        <div class="form__actions" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;width:100%;gap:8px;">
           <button type="button" class="btn btn--text btn--danger js-expense-delete" aria-label="حذف"><span data-icon="trash-2"></span> حذف</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn--text js-expense-back">بازگشت</button>
+            <button type="submit" class="btn btn--filled js-expense-save">ثبت</button>
+          </div>
         </div>`
     : `
         <div class="form__actions">
