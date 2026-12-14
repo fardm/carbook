@@ -146,28 +146,6 @@ export function renderTires(container: HTMLElement): () => void {
   return store.subscribe(draw);
 }
 
-/** One small toast in the bottom corner for every tire operation result.
- *
- * The old notices were rendered inside the page header, so they only showed
- * after the save finished AND a full redraw ran — and could sit off-screen
- * on a scrolled page. A toast is added straight to the document the moment
- * the real result arrives, so nothing waits on a render, and only one is
- * visible at a time. */
-let toastTimer: number | null = null;
-function showTireToast(message: string, kind: "success" | "error" = "success"): void {
-  document.querySelectorAll(".tire-toast").forEach((node) => node.remove());
-  if (toastTimer != null) window.clearTimeout(toastTimer);
-  const toast = document.createElement("div");
-  toast.className = `tire-toast${kind === "error" ? " tire-toast--error" : ""}`;
-  toast.setAttribute("role", kind === "error" ? "alert" : "status");
-  toast.textContent = message;
-  document.body.appendChild(toast);
-  toastTimer = window.setTimeout(() => {
-    toast.remove();
-    toastTimer = null;
-  }, 3200);
-}
-
 function redraw(container: HTMLElement): void {
   container.innerHTML = tiresViewHtml();
   bind(container);
@@ -1381,24 +1359,7 @@ function replaceModalHtml(): string {
         <p class="tire-muted">${t("tires.replaceHint")}</p>
         <div class="field">
           <span class="field__label">${t("tires.selectTires")}</span>
-          <div class="tire-replace-list">
-            ${active
-              .map(
-                (tire) => `
-              <label class="tire-replace-row">
-                <input type="checkbox" class="js-replace-select" value="${escHtml(tire.id)}"
-                  ${state.replaceSelection.includes(tire.id) ? "checked" : ""} />
-                <span class="tire-replace-row__main">
-                  <strong>${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}</strong>
-                  <span class="tire-muted">${escHtml(tire.id)} — ${getTirePositionDisplayName(
-                    tire.currentPosition,
-                  )}</span>
-                </span>
-              </label>
-            `,
-              )
-              .join("")}
-          </div>
+          ${replacePickerHtml(vehicleId)}
         </div>
 
         ${pair != null ? replaceModeHtml(pairMode) : ""}
@@ -1453,6 +1414,53 @@ function replaceModalHtml(): string {
           <button type="submit" class="btn btn--filled">${t("tires.doReplace")}</button>
         </div>
       </form>
+    </div>
+  `;
+}
+
+/**
+ * Tire picker of the replace form: the same car schematic as the tires page,
+ * with one selectable card per tire (position, brand, display code). The
+ * checkbox stays the source of the selection, so validation and saving are
+ * exactly as before.
+ */
+function replacePickerHtml(vehicleId: string): string {
+  const dataset = store.get();
+  const positions = positionMap(vehicleId);
+  const slot = (position: TirePosition) => {
+    const tire = positions[position];
+    const label = getTirePositionDisplayName(position);
+    if (!tire) {
+      return `<div class="tire-drop tire-drop--empty">
+                <span class="tire-drop__position">${label}</span>
+                <span class="tire-drop__empty">${t("tires.emptyPosition")}</span>
+              </div>`;
+    }
+    const selected = state.replaceSelection.includes(tire.id);
+    return `<label class="tire-drop tire-drop--filled tire-pick${
+      selected ? " tire-pick--selected" : ""
+    }">
+              <input type="checkbox" class="js-replace-select tire-pick__input"
+                value="${escHtml(tire.id)}" ${selected ? "checked" : ""} />
+              <span class="tire-drop__position">${label}</span>
+              <span class="tire-pick__brand">${escHtml(tire.brand)}</span>
+              <span class="tire-pick__code">${escHtml(tireDisplayCode(dataset, tire))}</span>
+              <span class="tire-pick__check" data-icon="circle-check" aria-hidden="true"></span>
+            </label>`;
+  };
+  return `
+    <div class="tire-board">
+      <div class="tire-car">
+        <div class="tire-car__body">
+          <div class="tire-car__slot tire-car__slot--fl">${slot("front_left")}</div>
+          <div class="tire-car__slot tire-car__slot--fr">${slot("front_right")}</div>
+          <div class="tire-car__slot tire-car__slot--rl">${slot("rear_left")}</div>
+          <div class="tire-car__slot tire-car__slot--rr">${slot("rear_right")}</div>
+          <div class="tire-car__trunk">
+            <div class="tire-car__spare">${slot("spare")}</div>
+          </div>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -2003,7 +2011,7 @@ function bind(container: HTMLElement): void {
     update();
   }
 
-  // Rotation pattern + manual-target conflict prevention.
+  // Rotation pattern: choosing one resets the manual drag plan.
   container.querySelectorAll<HTMLInputElement>('input[name="pattern"]').forEach((input) => {
     input.addEventListener("change", () => {
       state.rotatePattern = (input.value as RotationPattern) ?? "front_to_rear";
@@ -2094,7 +2102,6 @@ async function saveWithForm(
   container: HTMLElement,
   form: HTMLFormElement,
   run: () => Promise<unknown>,
-  successMessage: string,
   onSuccess?: () => void,
 ): Promise<void> {
   if (state.saving) return;
@@ -2112,10 +2119,6 @@ async function saveWithForm(
     if (token !== activeViewToken) return;
     state.modal = modal;
     redraw(container);
-    showTireToast(
-      error instanceof Error ? error.message : t("tires.errorGeneric"),
-      "error",
-    );
     return;
   }
   state.saving = false;
@@ -2123,7 +2126,6 @@ async function saveWithForm(
   onSuccess?.();
   closeForm();
   redraw(container);
-  showTireToast(successMessage);
 }
 
 /** True when an active tire of the vehicle sits on one of the axle's wheels. */
@@ -2237,9 +2239,8 @@ function numberOrNull(raw: FormDataEntryValue | null): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-function fail(container: HTMLElement, message: string): void {
-  // The form stays open with its values; the reason shows as a toast.
-  showTireToast(message, "error");
+function fail(container: HTMLElement, _message: string): void {
+  // The form stays open with its values; tire pages show no result notice.
   redraw(container);
 }
 
@@ -2271,7 +2272,6 @@ async function submitInstall(container: HTMLElement, form: HTMLFormElement): Pro
         position: String(data.get("position") ?? "front_left") as TirePosition,
         notes: String(data.get("notes") ?? ""),
       }),
-    t("tires.installSaved"),
   );
 }
 
@@ -2319,7 +2319,6 @@ async function submitPairInstall(container: HTMLElement, form: HTMLFormElement):
         positions,
         notes: String(data.get("notes") ?? ""),
       }),
-    t("tires.pairSaved"),
   );
 }
 
@@ -2360,7 +2359,6 @@ async function submitRotate(container: HTMLElement, form: HTMLFormElement): Prom
         odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
         notes: String(data.get("notes") ?? ""),
       }),
-    t("tires.rotateSaved"),
   );
 }
 
@@ -2435,7 +2433,6 @@ async function submitReplace(container: HTMLElement, form: HTMLFormElement): Pro
         totalCost,
         notes: String(data.get("notes") ?? ""),
       }),
-    t("tires.replaceSaved"),
     () => {
       state.replaceSelection = [];
       state.replacePairMode = false;
@@ -2468,7 +2465,6 @@ async function submitEdit(container: HTMLElement, form: HTMLFormElement): Promis
         previousKilometers: numberOrNull(data.get("previousKilometers")),
         notes: String(data.get("notes") ?? ""),
       }),
-    t("tires.editSaved"),
   );
 }
 
@@ -2487,7 +2483,6 @@ async function submitMove(container: HTMLElement, form: HTMLFormElement): Promis
         odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
         notes: "",
       }),
-    t("tires.moveSaved"),
   );
 }
 
@@ -2505,7 +2500,6 @@ async function submitDeactivate(container: HTMLElement, form: HTMLFormElement): 
         odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
         notes: "",
       }),
-    t("tires.deactivateSaved"),
   );
 }
 
@@ -2524,6 +2518,5 @@ async function submitReactivate(container: HTMLElement, form: HTMLFormElement): 
         odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
         notes: "",
       }),
-    t("tires.reactivateSaved"),
   );
 }

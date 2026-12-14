@@ -115,7 +115,7 @@ afterEach(() => {
   stop?.();
   stop = null;
   document.body.removeChild(container);
-  document.querySelectorAll(".tire-toast").forEach((node) => node.remove());
+
 });
 
 describe("new position field", () => {
@@ -209,9 +209,7 @@ describe("new position field", () => {
     const retired = store.get().tires.find((candidate) => candidate.id === "t2")!;
     expect(`${restored.currentPosition}/${restored.status}`).toBe("front_right/active");
     expect(retired.status).toBe("inactive");
-    expect(document.querySelector(".tire-toast")?.textContent).toContain(
-      "لاستیک بازگردانده شد.",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
   });
 });
 
@@ -245,9 +243,7 @@ describe("move save", () => {
       "spare",
     );
     expect(store.get().tireEvents).toHaveLength(1);
-    expect(document.querySelector(".tire-toast")?.textContent).toContain(
-      "جابه‌جایی لاستیک ثبت شد.",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
   });
 
   it("brings the form back with the chosen position when the save fails", async () => {
@@ -269,9 +265,7 @@ describe("move save", () => {
 
     expect(view.querySelector("#tire-move-form")).not.toBeNull();
     expect(view.querySelector<HTMLSelectElement>("#tire-move-target")!.value).toBe("spare");
-    expect(document.querySelector(".tire-toast--error")?.textContent).toContain(
-      "ذخیره‌سازی ابری ناموفق بود",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
     expect(store.get().tires.find((candidate) => candidate.id === "t1")!.currentPosition).toBe(
       "front_left",
     );
@@ -350,9 +344,7 @@ describe("manual rotation board", () => {
     expect(tires.find((candidate) => candidate.id === "t1")!.currentPosition).toBe("front_right");
     expect(tires.find((candidate) => candidate.id === "t2")!.currentPosition).toBe("front_left");
     expect(store.get().tireEvents).toHaveLength(1);
-    expect(document.querySelector(".tire-toast")?.textContent).toContain(
-      "چرخش لاستیک‌ها ثبت شد.",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
   });
 
   it("moves a tire into a free position", async () => {
@@ -368,6 +360,44 @@ describe("manual rotation board", () => {
 
     expect(store.get().tires[0].currentPosition).toBe("spare");
     expect(store.get().tireEvents).toHaveLength(1);
+  });
+});
+
+describe("replace picker", () => {
+  function mountList(): HTMLElement {
+    window.location.hash = "#/tires";
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    stop = renderTires(container);
+    return container;
+  }
+
+  it("shows tires on a schematic with position, brand and code", () => {
+    seed([tire("t1", "front_left"), tire("t2", "rear_right")]);
+    const view = mountList();
+    view.querySelector<HTMLButtonElement>(".js-replace")!.click();
+
+    expect(view.querySelector(".tire-replace-list")).toBeNull();
+    const picks = [...view.querySelectorAll<HTMLElement>(".tire-pick")];
+    expect(picks).toHaveLength(2);
+    expect(view.querySelectorAll(".tire-drop--empty")).toHaveLength(3);
+    expect(picks[0].textContent).toContain("جلو چپ");
+    expect(picks[0].textContent).toContain("Brand-t1");
+    expect(picks[0].textContent).toMatch(/T-\d+/);
+  });
+
+  it("marks the picked tire and keeps the checkbox selection", () => {
+    seed([tire("t1", "front_left"), tire("t2", "front_right")]);
+    const view = mountList();
+    view.querySelector<HTMLButtonElement>(".js-replace")!.click();
+
+    view.querySelector<HTMLInputElement>('.js-replace-select[value="t1"]')!.click();
+
+    const selected = [...view.querySelectorAll<HTMLElement>(".tire-pick--selected")];
+    expect(selected).toHaveLength(1);
+    expect(selected[0].querySelector<HTMLInputElement>(".js-replace-select")!.value).toBe("t1");
+    // The new-tire block for the picked tire appears, as before.
+    expect(view.querySelector("#new-t1-brand")).not.toBeNull();
   });
 });
 
@@ -389,9 +419,7 @@ describe("edit, delete and restore save", () => {
     await settle();
 
     expect(store.get().tires[0].brand).toBe("NewBrand");
-    expect(document.querySelector(".tire-toast")?.textContent).toContain(
-      "اطلاعات لاستیک ذخیره شد.",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
   });
 
   it("opens the delete form again with the real error when the save fails", async () => {
@@ -413,9 +441,7 @@ describe("edit, delete and restore save", () => {
     await settle();
 
     expect(view.querySelector("#tire-deactivate-form")).not.toBeNull();
-    expect(document.querySelector(".tire-toast--error")?.textContent).toContain(
-      "ذخیره‌سازی ابری ناموفق بود",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
     expect(store.get().tires[0].status).toBe("active");
   });
 
@@ -433,8 +459,6 @@ describe("edit, delete and restore save", () => {
     const restored = store.get().tires.find((candidate) => candidate.id === "t1")!;
     expect(`${restored.currentPosition}/${restored.status}`).toBe("front_left/active");
     expect(store.get().tireEvents).toHaveLength(1);
-    expect(document.querySelector(".tire-toast")?.textContent).toContain(
-      "لاستیک بازگردانده شد.",
-    );
+    expect(document.querySelector(".tire-toast")).toBeNull();
   });
 });

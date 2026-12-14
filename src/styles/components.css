@@ -3524,53 +3524,6 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   }
 }
 
-/* Tire result notices: a small toast in the bottom corner, out of the page
-   flow, above the action bar, so it never moves the content or the form. */
-.tire-toast {
-  position: fixed;
-  inset-inline-start: calc(var(--md-space-4) + env(safe-area-inset-left, 0px));
-  bottom: calc(var(--md-space-4) + env(safe-area-inset-bottom, 0px) + 72px);
-  z-index: 60;
-  max-width: min(320px, calc(100vw - 2 * var(--md-space-4)));
-  padding: var(--md-space-2) var(--md-space-4);
-  border-radius: var(--md-shape-full);
-  background-color: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
-  box-shadow: var(--md-elevation-2);
-  font-size: var(--md-typescale-label-medium);
-  line-height: 1.5;
-  opacity: 0;
-  animation: tire-toast-in 0.18s ease-out forwards, tire-toast-out 0.2s ease-in 2.84s forwards;
-  pointer-events: none;
-}
-
-.tire-toast--error {
-  background-color: var(--md-sys-color-error-container);
-  color: var(--md-sys-color-on-error-container);
-}
-
-@keyframes tire-toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes tire-toast-out {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-
 /* ------------------------------------------------------------------------- */
 /* Tires                                                                     */
 /* ------------------------------------------------------------------------- */
@@ -4143,10 +4096,60 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   font-size: var(--md-typescale-body-medium);
 }
 
-.tire-replace-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--md-space-1);
+/* Replace picker: selectable cards on the car schematic. */
+.tire-pick {
+  position: relative;
+  cursor: pointer;
+  padding-inline-end: var(--md-space-5);
+}
+
+.tire-pick__input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tire-pick__brand {
+  font-size: var(--md-typescale-label-medium);
+  font-weight: 600;
+}
+
+.tire-pick__code {
+  font-size: var(--md-typescale-label-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* The check mark marks the selected tire; it stays hidden until picked. */
+.tire-pick__check {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: var(--md-space-2);
+  transform: translateY(-50%);
+  display: none;
+  color: var(--md-sys-color-primary);
+}
+
+.tire-pick--selected {
+  border-style: solid;
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.tire-pick--selected .tire-drop__position,
+.tire-pick--selected .tire-pick__code {
+  color: inherit;
+}
+
+.tire-pick--selected .tire-pick__check {
+  display: inline-flex;
+}
+
+.tire-pick:focus-within {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
 }
 
 /* Paired install summary: compact info box at the end of the form. */
