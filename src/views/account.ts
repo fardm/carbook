@@ -609,6 +609,15 @@ async function submitName(
 
 /* --- Account deletion (server-side edge function; RLS untouched) --- */
 
+function isExpectedPostDeletionSignOutError(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  if (status === 401 || status === 403 || status === 404) return true;
+  const message = String((error as { message?: unknown } | null)?.message ?? error ?? "").toLowerCase();
+  return /user not found|session not found|invalid (jwt|token)|token.*expired|not authenticated/.test(
+    message,
+  );
+}
+
 async function performDeleteAccount(container: HTMLElement): Promise<void> {
   if (state.busy) return;
   const client = getSupabase();
@@ -628,12 +637,19 @@ async function performDeleteAccount(container: HTMLElement): Promise<void> {
     redraw(container);
     return;
   }
-  // The account no longer exists: drop the local session and leave the page.
+  // The account no longer exists server-side. Try to drop the local session;
+  // the server call may fail (403/401) because the user is already gone, which
+  // is expected here and must not be reported as a failure. Other errors are
+  // re-thrown so real auth problems stay visible.
   try {
     await auth.signOut();
-  } catch {
-    // Already deleted server-side; the redirect below still applies.
+  } catch (error) {
+    if (!isExpectedPostDeletionSignOutError(error)) throw error;
   }
+  // Make sure the data layer leaves the deleted user's cloud backend even if
+  // signOut() did not fire the auth listener.
+  auth.setUserDirect(null);
+  await applyAuthState().catch(() => undefined);
   state.busy = false;
   window.location.hash = hashFor(DEFAULT_ROUTE);
 }
