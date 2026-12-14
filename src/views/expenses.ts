@@ -8,15 +8,17 @@ import { faNum, formatDate } from "../ui/format";
 import { currencyLabel } from "../ui/currency";
 import { bindDateFields, dateFieldHtml } from "../ui/date-field";
 import { extractExpenses, expenseTypeLabel, type Expense } from "../domain/expenses";
+import { createId } from "../domain/ids";
+import { toLatinDigits } from "../ui/format";
 import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
 import { matchesTitle } from "../ui/text-search";
 import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/router";
 
-type TypeFilter = "all" | "service" | "repair" | "tire";
+type TypeFilter = "all" | "service" | "repair" | "tire" | "other";
 type RangeMode = "all" | "1m" | "3m" | "1y" | "custom";
 type SortColumn = "title" | "date" | "amount";
 type SortDirection = "asc" | "desc";
-type TypePriority = "service" | "repair" | "tire";
+type TypePriority = "service" | "repair" | "tire" | "other";
 type SortState =
   | { kind: "column"; column: SortColumn; direction: SortDirection }
   | { kind: "typePriority"; type: TypePriority }
@@ -34,13 +36,28 @@ interface ExpensesViewState {
   customEnd: string;
   customOpen: boolean;
   searchQuery: string;
+  expenseForm: { mode: "add" } | { mode: "edit"; id: string } | null;
+  expenseFormValues: Record<string, string>;
+  expenseDeleteConfirm: string | null;
 }
 
-const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire"];
+const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire", "other"];
 const RANGE_MODES: readonly RangeMode[] = ["all", "1m", "3m", "1y", "custom"];
 const SORT_COLUMNS: readonly SortColumn[] = ["title", "date", "amount"];
 
 const TYPE_KEY = "carbook:expenses:typeFilter";
+const OTHER_EXPENSE_KEYS = ["expenses", "otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const;
+
+function findOtherExpense(id: string): { title: string; amount: number; notes?: string; description?: string } | null {
+  const dataset = store.get() as unknown as Record<string, unknown>;
+  for (const key of OTHER_EXPENSE_KEYS) {
+    const list = dataset[key];
+    if (!Array.isArray(list)) continue;
+    const rec = list.find((x: any) => x?.id === id);
+    if (rec) return rec;
+  }
+  return null;
+}
 const SORT_STATE_KEY = "carbook:expenses:sortState";
 const RANGE_KEY = "carbook:expenses:rangeMode";
 const CUSTOM_START_KEY = "carbook:expenses:customStart";
@@ -58,6 +75,9 @@ const state: ExpensesViewState = {
   customEnd: safeStorageGet(CUSTOM_END_KEY),
   customOpen: false,
   searchQuery: "",
+  expenseForm: null,
+  expenseFormValues: {},
+  expenseDeleteConfirm: null,
 };
 
 function safeStorageGet(key: string): string {
@@ -81,7 +101,7 @@ function readSortState(): SortState {
   if (!raw) return null;
   if (raw.startsWith("type:")) {
     const type = raw.slice(5) as TypePriority;
-    if (type === "service" || type === "repair" || type === "tire") {
+    if (type === "service" || type === "repair" || type === "tire" || type === "other") {
       return { kind: "typePriority", type };
     }
     return null;
@@ -143,6 +163,8 @@ function expensesViewHtml(): string {
     <div class="services-toolbar-row">${toolbar}</div>
     ${body}
     ${state.customOpen ? customRangeModalHtml() : ""}
+    ${state.expenseForm ? expenseModalHtml() : ""}
+    ${state.expenseDeleteConfirm ? expenseDeleteConfirmModalHtml() : ""}
   `;
 }
 
@@ -163,6 +185,7 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
       <input class="list-search__input js-search-input" type="search"
         placeholder="جستجو..." value="${escHtml(state.searchQuery)}" />
     </div>`;
+  const addButton = `<button type="button" class="btn btn--filled js-add-expense services-toolbar__add" ${noVehicles ? "disabled" : ""}><span data-icon="plus"></span> ثبت هزینه جدید</button>`;
   return `<div class="services-toolbar">
     <div class="services-toolbar__controls">
       ${vehicleMenuHtml(dataset, selectedId)}
@@ -170,6 +193,7 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
       ${rangeMenuHtml(noVehicles)}
       ${searchField}
     </div>
+    ${addButton}
   </div>`;
 }
 
@@ -199,8 +223,8 @@ function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: stri
 }
 
 function typeFilterMenuHtml(disabled = false): string {
-  const labels: Record<TypeFilter, string> = { all: "همه", service: "سرویس", repair: "تعمیر", tire: "لاستیک" };
-  const icons: Partial<Record<TypeFilter, string>> = { service: "shield-check", repair: "wrench", tire: "tire" };
+  const labels: Record<TypeFilter, string> = { all: "همه", service: "سرویس", repair: "تعمیر", tire: "لاستیک", other: "سایر" };
+  const icons: Partial<Record<TypeFilter, string>> = { service: "shield-check", repair: "wrench", tire: "tire", other: "shapes" };
   return `
     <div class="sort-menu${state.typeMenuOpen ? " sort-menu--open" : ""}">
       ${state.typeMenuOpen ? `<div class="card-menu__backdrop js-type-menu-close"></div>` : ""}
@@ -335,7 +359,7 @@ function tableHtml(items: Expense[]): string {
     const icon = active ? `<span class="expenses-sort-icon ${dirClass}" data-icon="chevron-down" aria-hidden="true"></span>` : "";
     return `<th><button type="button" class="expenses-sort-header js-sort-header" data-column="${column}">${label}${icon}</button></th>`;
   };
-  const typeIcons: Partial<Record<TypePriority, string>> = { service: "shield-check", repair: "wrench", tire: "tire" };
+  const typeIcons: Partial<Record<TypePriority, string>> = { service: "shield-check", repair: "wrench", tire: "tire", other: "shapes" };
   const typeHeaderActive = sort?.kind === "typePriority";
   const typeHeaderIcon = typeHeaderActive ? `<span class="expenses-type-filter-icon" data-icon="${typeIcons[(sort as { type: TypePriority }).type]}" aria-hidden="true"></span>` : "";
   const typeHeader = `<th><button type="button" class="expenses-sort-header js-type-sort-header ${typeHeaderActive ? "expenses-type-filter--active" : ""}">نوع هزینه${typeHeaderActive ? ` (${typeHeaderIcon})` : ""}</button></th>`;
@@ -368,6 +392,57 @@ function noVehicleHtml(): string {
 
 function emptyHtml(): string {
   return `<section class="card services-empty"><span class="services-empty__icon" data-icon="banknote"></span><p class="services-empty__text">هنوز هزینه‌ای ثبت نشده است.</p></section>`;
+}
+
+function expenseModalHtml(): string {
+  const form = state.expenseForm;
+  if (!form) return "";
+  const editing = form.mode === "edit";
+  const title = editing ? "ویرایش هزینه" : "ثبت هزینه جدید";
+  const submitLabel = editing ? "ثبت و بازگشت" : "ثبت";
+  const titleVal = escHtml(state.expenseFormValues.title ?? "");
+  const amountVal = escHtml(state.expenseFormValues.amount ?? "");
+  const descVal = escHtml(state.expenseFormValues.description ?? "");
+  const actions = editing
+    ? `
+        <div class="form__actions" style="display:flex;justify-content:space-between;width:100%;gap:8px;">
+          <button type="button" class="btn btn--text btn--danger js-expense-delete" aria-label="حذف"><span data-icon="trash-2"></span></button>
+          <button type="submit" class="btn btn--filled js-expense-save">${submitLabel}</button>
+        </div>`
+    : `
+        <div class="form__actions">
+          <button type="button" class="btn btn--text js-expense-cancel">لغو</button>
+          <button type="submit" class="btn btn--filled">${submitLabel}</button>
+        </div>`;
+  return `
+    <div class="modal-overlay">
+      <div class="modal" role="dialog" aria-modal="true">
+        <form id="expense-form" class="form" novalidate>
+          <div class="form__title">${escHtml(title)}</div>
+          <div class="field">
+            <label class="field__label" for="expense-title">عنوان</label>
+            <input class="field__input" id="expense-title" name="title" type="text" value="${titleVal}" />
+            <p class="field__error" id="expense-error-title" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="expense-amount">مبلغ</label>
+            <input class="field__input" id="expense-amount" name="amount" type="number" inputmode="decimal" min="0" step="any" value="${amountVal}" />
+            <p class="field__error" id="expense-error-amount" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="expense-description">توضیحات</label>
+            <textarea class="field__input" id="expense-description" name="description">${descVal}</textarea>
+          </div>
+          ${actions}
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+function expenseDeleteConfirmModalHtml(): string {
+  const id = state.expenseDeleteConfirm;
+  return `<div class="modal-overlay"><div class="modal" role="dialog" aria-modal="true"><p>آیا از حذف این هزینه مطمئن هستید؟</p><div class="form__actions"><button type="button" class="btn btn--text js-expense-delete-cancel">انصراف</button><button type="button" class="btn btn--filled btn--danger js-expense-delete-confirm" data-expense-id="${escHtml(id ?? "")}">حذف</button></div></div></div>`;
 }
 
 function customRangeModalHtml(): string {
@@ -493,6 +568,16 @@ function bind(container: HTMLElement): void {
       if (type === "service") window.location.hash = maintenanceDetailHash(id);
       else if (type === "repair") window.location.hash = repairDetailHash(id);
       else if (type === "tire") window.location.hash = tireDetailHash(id);
+      else if (type === "other") {
+        state.expenseForm = { mode: "edit", id };
+        const rec = findOtherExpense(id);
+        state.expenseFormValues = {
+          title: rec?.title ?? "",
+          amount: rec?.amount != null ? String(rec.amount) : "",
+          description: rec?.notes ?? rec?.description ?? "",
+        };
+        rerender();
+      }
     });
   });
 
@@ -519,12 +604,133 @@ function bind(container: HTMLElement): void {
     if (current?.kind === "typePriority") {
       if (current.type === "service") next = { kind: "typePriority", type: "repair" };
       else if (current.type === "repair") next = { kind: "typePriority", type: "tire" };
+      else if (current.type === "tire") next = { kind: "typePriority", type: "other" };
       else next = null;
     } else {
       next = { kind: "typePriority", type: "service" };
     }
     state.sortState = next;
     writeSortState(next);
+    rerender();
+  });
+
+  // add expense
+  container.querySelectorAll(".js-add-expense").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.expenseForm = { mode: "add" };
+      state.expenseFormValues = {};
+      rerender();
+    });
+  });
+
+  container.querySelector(".js-expense-cancel")?.addEventListener("click", () => {
+    state.expenseForm = null;
+    state.expenseFormValues = {};
+    rerender();
+  });
+
+  const expenseForm = container.querySelector<HTMLFormElement>("#expense-form");
+  expenseForm?.addEventListener("input", (event) => {
+    const target = event.target as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!target || !target.name) return;
+    state.expenseFormValues[target.name] = target.value;
+  });
+  expenseForm?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const fd = new FormData(expenseForm);
+    const title = String(fd.get("title") ?? "").trim();
+    const amountRaw = String(fd.get("amount") ?? "").trim();
+    const amount = amountRaw === "" ? NaN : Number(toLatinDigits(amountRaw));
+    const description = String(fd.get("description") ?? "").trim();
+
+    let hasError = false;
+    if (!title) {
+      const el = container.querySelector<HTMLElement>("#expense-error-title");
+      if (el) { el.textContent = "عنوان را وارد کنید."; el.hidden = false; }
+      hasError = true;
+    }
+    if (!Number.isFinite(amount) || amount < 0) {
+      const el = container.querySelector<HTMLElement>("#expense-error-amount");
+      if (el) { el.textContent = "مبلغ معتبر نیست."; el.hidden = false; }
+      hasError = true;
+    }
+    if (hasError) return;
+
+    const form = state.expenseForm;
+    if (!form) return;
+    const selectedVehicleId = state.selectedVehicleId ?? resolveSelectedVehicleId(store.get());
+    const now = new Date().toISOString();
+    if (form.mode === "add") {
+      const recId = createId();
+      const rec = {
+        id: recId,
+        vehicleId: selectedVehicleId,
+        title,
+        amount,
+        notes: description,
+        description,
+        date: now.slice(0, 10),
+        createdAt: now,
+        updatedAt: now,
+      };
+      store.update((draft) => {
+        for (const key of OTHER_EXPENSE_KEYS) {
+          const arr = (draft as unknown as Record<string, unknown>)[key];
+          if (!Array.isArray(arr)) (draft as unknown as Record<string, unknown>)[key] = [];
+          ((draft as unknown as Record<string, unknown>)[key] as unknown[]).push({ ...rec });
+        }
+      });
+      state.expenseForm = null;
+      state.expenseFormValues = {};
+      rerender();
+      return;
+    }
+
+    const id = form.id;
+    store.update((draft) => {
+      for (const key of OTHER_EXPENSE_KEYS) {
+        const arr = (draft as unknown as Record<string, unknown>)[key];
+        if (!Array.isArray(arr)) continue;
+        const rec = (arr as any[]).find((x) => x?.id === id);
+        if (rec) {
+          rec.title = title;
+          rec.amount = amount;
+          rec.notes = description;
+          rec.description = description;
+          rec.updatedAt = new Date().toISOString();
+        }
+      }
+    });
+    state.expenseForm = null;
+    state.expenseFormValues = {};
+    rerender();
+  });
+
+  container.querySelector(".js-expense-delete")?.addEventListener("click", () => {
+    if (state.expenseForm?.mode === "edit") {
+      state.expenseDeleteConfirm = state.expenseForm.id;
+      rerender();
+    }
+  });
+
+  container.querySelector(".js-expense-delete-cancel")?.addEventListener("click", () => {
+    state.expenseDeleteConfirm = null;
+    rerender();
+  });
+  container.querySelector(".js-expense-delete-confirm")?.addEventListener("click", (e) => {
+    const id = (e.target as HTMLElement).dataset.expenseId;
+    if (!id) return;
+    store.update((draft) => {
+      for (const key of OTHER_EXPENSE_KEYS) {
+        const arr = (draft as unknown as Record<string, unknown>)[key];
+        if (Array.isArray(arr)) {
+          (draft as unknown as Record<string, unknown>)[key] = (arr as any[]).filter((x) => x?.id !== id);
+        }
+      }
+    });
+    state.expenseDeleteConfirm = null;
+    state.expenseForm = null;
+    state.expenseFormValues = {};
     rerender();
   });
 }
@@ -541,4 +747,7 @@ function rerender(): void {
 
 function closeModals(): void {
   state.customOpen = false;
+  state.expenseForm = null;
+  state.expenseFormValues = {};
+  state.expenseDeleteConfirm = null;
 }

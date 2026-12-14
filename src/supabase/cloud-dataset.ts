@@ -13,6 +13,7 @@ import type {
   Vehicle,
   Repair,
   RepairRecord,
+  OtherExpense,
 } from "../domain/types";
 
 /**
@@ -45,6 +46,7 @@ export const CLOUD_TABLES = {
   tireEventItems: "tire_event_items",
   repairs: "repairs",
   repairHistory: "repair_history",
+  expenses: "expenses",
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -173,6 +175,18 @@ export interface RepairRecordRow {
   cost: number | null;
   notes: string;
   created_at: string;
+}
+
+export interface OtherExpenseRow {
+  id: string;
+  user_id: string;
+  vehicle_id: string | null;
+  title: string;
+  amount: number;
+  notes: string;
+  date: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ReminderRow {
@@ -411,6 +425,32 @@ export function datasetToTireEventItemRows(
   }));
 }
 
+export function datasetToExpenseRows(dataset: Dataset, userId: string): OtherExpenseRow[] {
+  // Merge all alias collections, dedupe by id.
+  const seen = new Set<string>();
+  const rows: OtherExpenseRow[] = [];
+  const aliases = [dataset.expenses, dataset.otherExpenses, dataset.expenseHistory, dataset.otherExpenseHistory, dataset.customExpenses, dataset.manualExpenses];
+  for (const list of aliases) {
+    if (!Array.isArray(list)) continue;
+    for (const e of list) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      rows.push({
+        id: toUuid(e.id, userId),
+        user_id: userId,
+        vehicle_id: e.vehicleId ? toUuid(e.vehicleId, userId) : null,
+        title: e.title,
+        amount: e.amount,
+        notes: e.notes ?? e.description ?? "",
+        date: e.date,
+        created_at: e.createdAt,
+        updated_at: e.updatedAt,
+      });
+    }
+  }
+  return rows;
+}
+
 export function datasetToSettingsRow(dataset: Dataset, userId: string): SettingsRow {
   const thresholds = dataset.settings.statusThresholds;
   return {
@@ -444,6 +484,7 @@ export function rowsToDataset(
   tireEventItems: TireEventItemRow[] = [],
   repairs: RepairRow[] = [],
   repairHistory: RepairRecordRow[] = [],
+  expenses: OtherExpenseRow[] = [],
 ): Dataset {
   const base: Dataset = {
     version: CURRENT_VERSION,
@@ -458,6 +499,12 @@ export function rowsToDataset(
     tireEventItems: tireEventItems.map(rowToTireEventItem),
     repairs: repairs.map(rowToRepair),
     repairHistory: repairHistory.map(rowToRepairRecord),
+    expenses: expenses.map(rowToOtherExpense),
+    otherExpenses: expenses.map(rowToOtherExpense),
+    expenseHistory: expenses.map(rowToOtherExpense),
+    otherExpenseHistory: expenses.map(rowToOtherExpense),
+    customExpenses: expenses.map(rowToOtherExpense),
+    manualExpenses: expenses.map(rowToOtherExpense),
   };
   // Idempotent migration of moved service items into repairs (handles legacy cloud rows).
   return migrateRepairsInDataset(base);
@@ -590,6 +637,21 @@ function rowToRepairRecord(row: RepairRecordRow): RepairRecord {
     cost: row.cost != null ? Number(row.cost) : null,
     notes: row.notes,
     createdAt: row.created_at,
+  };
+}
+
+function rowToOtherExpense(row: OtherExpenseRow): OtherExpense {
+  const notes = row.notes ?? "";
+  return {
+    id: row.id.toLowerCase(),
+    vehicleId: row.vehicle_id ? row.vehicle_id.toLowerCase() : null,
+    title: row.title,
+    amount: Number(row.amount),
+    notes,
+    description: notes,
+    date: row.date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 

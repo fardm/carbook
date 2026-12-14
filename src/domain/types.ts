@@ -129,6 +129,23 @@ export interface RepairRecord {
   createdAt: string; // ISO datetime
 }
 
+/** A standalone "other" expense entry (هزینهٔ سایر). */
+export interface OtherExpense {
+  id: string;
+  /** Owning vehicle; null = unassigned. */
+  vehicleId: string | null;
+  title: string;
+  amount: number;
+  /** Free-text description/notes. */
+  notes: string;
+  /** Alias kept for callers that use "description". */
+  description?: string;
+  /** "yyyy-mm-dd". */
+  date: string;
+  createdAt: string; // ISO datetime
+  updatedAt: string; // ISO datetime
+}
+
 /** Configurable status thresholds (§29). Values are percentages of remaining
  * configured life. Defaults live in defaults.ts; semantics are applied by the
  * Phase 3 calculation engine. */
@@ -250,4 +267,12 @@ export interface Dataset {
   tires: import('./tire-types').Tire[];
   tireEvents: import('./tire-types').TireEvent[];
   tireEventItems: import('./tire-types').TireEventItem[];
+
+  /** Standalone "other" expenses (هزینهٔ سایر). Aliases kept for compatibility. */
+  expenses: OtherExpense[];
+  otherExpenses: OtherExpense[];
+  expenseHistory: OtherExpense[];
+  otherExpenseHistory: OtherExpense[];
+  customExpenses: OtherExpense[];
+  manualExpenses: OtherExpense[];
 }

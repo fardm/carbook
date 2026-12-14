@@ -7,7 +7,7 @@ import type { Dataset, Settings } from "./types";
  * existing rows default to false — they stay manual, values untouched.
  * v13: independent tire entities (tires/tireEvents/tireEventItems) and the
  * optional reminder.tireId link. No migration is maintained. */
-export const CURRENT_VERSION = 14;
+export const CURRENT_VERSION = 15;
 
 export function defaultSettings(): Settings {
   return {
@@ -40,5 +40,11 @@ export function defaultDataset(): Dataset {
     tires: [],
     tireEvents: [],
     tireEventItems: [],
+    expenses: [],
+    otherExpenses: [],
+    expenseHistory: [],
+    otherExpenseHistory: [],
+    customExpenses: [],
+    manualExpenses: [],
   };
 }

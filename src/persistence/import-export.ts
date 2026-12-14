@@ -64,6 +64,7 @@ const TOP_LEVEL_FIELDS = [
   "tireEventItems",
   "repairs",
   "repairHistory",
+  "expenses",
 ] as const;
 
 const TIRE_POSITIONS = ["front_left", "front_right", "rear_left", "rear_right", "spare"] as const;
@@ -181,6 +182,9 @@ export function validateImportText(text: string): ImportResult {
   const repairIds = new Set<string>();
   validateRepairs(raw.repairs, vehicleIds, repairIds, issues);
   validateRepairHistory(raw.repairHistory, vehicleIds, repairIds, issues);
+
+  const expenseIds = new Set<string>();
+  validateExpenses(raw.expenses, vehicleIds, expenseIds, issues);
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -591,6 +595,12 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
     tireEvents: raw.tireEvents as Dataset["tireEvents"],
     repairs: raw.repairs as Dataset["repairs"],
     repairHistory: raw.repairHistory as Dataset["repairHistory"],
+    expenses: raw.expenses as Dataset["expenses"],
+    otherExpenses: raw.expenses as Dataset["expenses"],
+    expenseHistory: raw.expenses as Dataset["expenses"],
+    otherExpenseHistory: raw.expenses as Dataset["expenses"],
+    customExpenses: raw.expenses as Dataset["expenses"],
+    manualExpenses: raw.expenses as Dataset["expenses"],
     tireEventItems: (raw.tireEventItems as Dataset["tireEventItems"]).map((item) => ({
       ...item,
       newStatus:
@@ -734,6 +744,27 @@ function validateRepairs(
     checkField(issues, row, "name", `${path}.name`, { type: "string", nonEmpty: true });
     checkField(issues, row, "icon", `${path}.icon`, { type: "string", nonEmpty: true });
     checkField(issues, row, "active", `${path}.active`, { type: "boolean" });
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
+  });
+}
+
+function validateExpenses(
+  raw: unknown,
+  vehicleIds: Set<string>,
+  seenIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  forEachRow(raw, "expenses", issues, (row, path) => {
+    checkId(row, path, seenIds, issues);
+    checkVehicleField(row, path, vehicleIds, issues);
+    checkField(issues, row, "title", `${path}.title`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "amount", `${path}.amount`, { type: "number" }, (v) => v >= 0);
+    checkField(issues, row, "notes", `${path}.notes`, { type: "string" });
+    if ("description" in row) {
+      checkField(issues, row, "description", `${path}.description`, { type: "string" });
+    }
+    checkField(issues, row, "date", `${path}.date`, { type: "string", nonEmpty: true }, (v) => isIsoDate(v));
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
     checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
   });

@@ -414,7 +414,18 @@ function normalize(raw: Record<string, unknown>): Dataset {
     tireEventItems: normalizeTireEventItems(raw.tireEventItems),
     repairs: normalizeRepairs(raw.repairs),
     repairHistory: normalizeRepairHistory(raw.repairHistory),
+    expenses: normalizeOtherExpenses(raw.expenses, raw.otherExpenses, raw.expenseHistory, raw.otherExpenseHistory, raw.customExpenses, raw.manualExpenses),
+    otherExpenses: [],
+    expenseHistory: [],
+    otherExpenseHistory: [],
+    customExpenses: [],
+    manualExpenses: [],
   };
+  out.otherExpenses = out.expenses;
+  out.expenseHistory = out.expenses;
+  out.otherExpenseHistory = out.expenses;
+  out.customExpenses = out.expenses;
+  out.manualExpenses = out.expenses;
   // Idempotent migration of moved service items into repairs.
   return migrateRepairsInDataset(out);
 }
@@ -662,6 +673,36 @@ function warnInvalid(reason: string): void {
   console.warn(`[persistence] Ignoring stored data (${reason}); starting fresh.`);
 }
 const MOVED_REPAIR_CATALOG_IDS = new Set(["radiator", "clutchDisc", "exhaust", "simClaj"]);
+
+function normalizeOtherExpenses(...groups: unknown[]): Dataset["expenses"] {
+  const seen = new Set<string>();
+  const out: Dataset["expenses"] = [];
+  for (const group of groups) {
+    if (!Array.isArray(group)) continue;
+    for (const row of group) {
+      if (!isRecord(row)) continue;
+      let id = typeof row.id === "string" && row.id !== "" ? row.id : createId();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const notes = typeof row.notes === "string"
+        ? row.notes
+        : (typeof row.description === "string" ? row.description : "");
+      const description = typeof row.description === "string" ? row.description : notes;
+      out.push({
+        id,
+        vehicleId: typeof row.vehicleId === "string" && row.vehicleId !== "" ? row.vehicleId : null,
+        title: typeof row.title === "string" && row.title !== "" ? row.title : "هزینه",
+        amount: typeof row.amount === "number" && Number.isFinite(row.amount) ? row.amount : 0,
+        notes,
+        description,
+        date: typeof row.date === "string" && row.date !== "" ? row.date : new Date().toISOString().slice(0, 10),
+        createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+        updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : new Date().toISOString(),
+      });
+    }
+  }
+  return out;
+}
 
 function normalizeRepairs(rows: unknown): Dataset["repairs"] {
   if (!Array.isArray(rows)) return [];

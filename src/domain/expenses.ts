@@ -1,7 +1,7 @@
 import type { Dataset } from "./types";
 import type { Tire } from "./tire-types";
 
-export type ExpenseType = "service" | "repair" | "tire";
+export type ExpenseType = "service" | "repair" | "tire" | "other";
 
 export interface Expense {
   id: string;
@@ -73,6 +73,42 @@ export function extractExpenses(dataset: Dataset, vehicleId: string | null): Exp
     });
   }
 
+  const seenOtherIds = new Set<string>();
+  for (const key of EXPENSE_COLLECTION_KEYS) {
+    const list = (dataset as unknown as Record<string, unknown>)[key];
+    if (!Array.isArray(list)) continue;
+    for (const raw of list) {
+      if (!raw || typeof raw !== "object") continue;
+      const rec = raw as Record<string, unknown>;
+      if (rec.vehicleId !== vehicleId) continue;
+      let id = typeof rec.id === "string" && rec.id !== "" ? rec.id : null;
+      if (!id) continue;
+      if (seenOtherIds.has(id)) continue;
+      seenOtherIds.add(id);
+      const amount = isValidAmount(rec.amount) ? rec.amount : null;
+      if (amount == null) continue;
+      let date = typeof rec.date === "string" ? rec.date : "";
+      if (!ISO_DATE_RE.test(date) || Number.isNaN(Date.parse(date))) {
+        const created = typeof rec.createdAt === "string" ? rec.createdAt.slice(0, 10) : "";
+        date = ISO_DATE_RE.test(created) && !Number.isNaN(Date.parse(created))
+          ? created
+          : new Date().toISOString().slice(0, 10);
+      }
+      const title = typeof rec.title === "string" && rec.title.trim() !== ""
+        ? rec.title
+        : "هزینه";
+      expenses.push({
+        id: `other:${id}`,
+        type: "other",
+        title,
+        date,
+        amount,
+        vehicleId: rec.vehicleId as string,
+        targetId: id,
+      });
+    }
+  }
+
   return expenses;
 }
 
@@ -84,5 +120,20 @@ export function expenseTypeLabel(type: ExpenseType): string {
       return "تعمیر";
     case "tire":
       return "لاستیک";
+    case "other":
+      return "سایر";
   }
+}
+
+const EXPENSE_COLLECTION_KEYS = [
+  "expenses",
+  "otherExpenses",
+  "expenseHistory",
+  "otherExpenseHistory",
+  "customExpenses",
+  "manualExpenses",
+] as const;
+
+function isValidAmount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
 }

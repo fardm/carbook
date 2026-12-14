@@ -24,6 +24,7 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
   const tireEventIds = new Map<string, string>();
   const repairIds = new Map<string, string>();
   const repairRecordIds = new Map<string, string>();
+  const expenseIds = new Map<string, string>();
 
   const remap = (map: Map<string, string>, id: string): string => {
     if (id === "") return id;
@@ -92,6 +93,36 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
       id: remap(repairRecordIds, record.id),
       repairId: remap(repairIds, record.repairId),
       vehicleId: record.vehicleId ? remap(vehicleIds, record.vehicleId) : null,
+    })),
+    expenses: dataset.expenses.map((expense) => ({
+      ...expense,
+      id: remap(expenseIds, expense.id),
+      vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+    })),
+    otherExpenses: dataset.otherExpenses.map((expense) => ({
+      ...expense,
+      id: remap(expenseIds, expense.id),
+      vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+    })),
+    expenseHistory: dataset.expenseHistory.map((expense) => ({
+      ...expense,
+      id: remap(expenseIds, expense.id),
+      vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+    })),
+    otherExpenseHistory: dataset.otherExpenseHistory.map((expense) => ({
+      ...expense,
+      id: remap(expenseIds, expense.id),
+      vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+    })),
+    customExpenses: dataset.customExpenses.map((expense) => ({
+      ...expense,
+      id: remap(expenseIds, expense.id),
+      vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+    })),
+    manualExpenses: dataset.manualExpenses.map((expense) => ({
+      ...expense,
+      id: remap(expenseIds, expense.id),
+      vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
     })),
   };
 }
