@@ -34,7 +34,7 @@ function json(body: unknown, status: number): Response {
 
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response(null, { status: 204, headers: corsHeaders });
   }
   if (request.method !== "POST") {
     return json({ error: "method_not_allowed" }, 405);
