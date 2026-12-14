@@ -372,14 +372,12 @@ export function loadFromString(raw: string): Dataset {
     return defaultDataset();
   }
   if (parsed.version !== CURRENT_VERSION) {
-    // v11 → v12: reminders gain syncWithService (service-synchronized
-    // reminders). Existing rows normalize in place with syncWithService
-    // false — they stay manual and their stored values are untouched.
     if (parsed.version === CURRENT_VERSION - 1) {
       console.warn(
-        `[persistence] Migrating stored data v${parsed.version} → v${CURRENT_VERSION} (reminder repeat/advance normalization).`,
+        `[persistence] Migrating stored data v${parsed.version} → v${CURRENT_VERSION} (repairs split).`,
       );
-      return normalize(parsed);
+      const migrated = migrateToRepairs(parsed);
+      return normalize(migrated);
     }
     console.warn(
       `[persistence] Stored data version ${parsed.version} is not supported (current: ${CURRENT_VERSION}); starting fresh.`,
@@ -397,7 +395,7 @@ export function loadFromString(raw: string): Dataset {
  */
 function normalize(raw: Record<string, unknown>): Dataset {
   const fallback = defaultDataset();
-  return {
+  const out: Dataset = {
     version: CURRENT_VERSION,
     exportedAt: typeof raw.exportedAt === "string" ? raw.exportedAt : null,
     vehicles: Array.isArray(raw.vehicles)
@@ -414,7 +412,11 @@ function normalize(raw: Record<string, unknown>): Dataset {
     tires: normalizeTires(raw.tires),
     tireEvents: normalizeTireEvents(raw.tireEvents),
     tireEventItems: normalizeTireEventItems(raw.tireEventItems),
+    repairs: normalizeRepairs(raw.repairs),
+    repairHistory: normalizeRepairHistory(raw.repairHistory),
   };
+  // Idempotent migration of moved service items into repairs.
+  return migrateRepairsInDataset(out);
 }
 
 /** Defensive repair of independently stored tires. */
@@ -658,4 +660,133 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function warnInvalid(reason: string): void {
   console.warn(`[persistence] Ignoring stored data (${reason}); starting fresh.`);
+}
+const MOVED_REPAIR_CATALOG_IDS = new Set(["radiator", "clutchDisc", "exhaust", "simClaj"]);
+
+function normalizeRepairs(rows: unknown): Dataset["repairs"] {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  const out: Dataset["repairs"] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    let id = typeof row.id === "string" && row.id !== "" ? row.id : createId();
+    if (seen.has(id)) id = createId();
+    seen.add(id);
+    out.push({
+      id,
+      vehicleId: typeof row.vehicleId === "string" && row.vehicleId !== "" ? row.vehicleId : null,
+      catalogId: typeof row.catalogId === "string" ? row.catalogId : null,
+      name: typeof row.name === "string" && row.name !== "" ? row.name : "تعمیر",
+      icon: typeof row.icon === "string" && row.icon !== "" ? row.icon : "wrench",
+      active: row.active !== false,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+      updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+function normalizeRepairHistory(rows: unknown): Dataset["repairHistory"] {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  const out: Dataset["repairHistory"] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    let id = typeof row.id === "string" && row.id !== "" ? row.id : createId();
+    if (seen.has(id)) id = createId();
+    seen.add(id);
+    if (typeof row.repairId !== "string" || row.repairId === "") continue;
+    out.push({
+      id,
+      repairId: row.repairId,
+      vehicleId: typeof row.vehicleId === "string" && row.vehicleId !== "" ? row.vehicleId : null,
+      date: typeof row.date === "string" ? row.date : "",
+      odometer: typeof row.odometer === "number" ? row.odometer : null,
+      cost: typeof row.cost === "number" ? row.cost : null,
+      notes: typeof row.notes === "string" ? row.notes : "",
+      parts: typeof row.parts === "string" ? row.parts : null,
+      shop: typeof row.shop === "string" ? row.shop : null,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
+export function migrateRepairsInDataset(dataset: Dataset): Dataset {
+  const repairIds = new Set(dataset.repairs.map((r) => r.id));
+  const repairRecordIds = new Set(dataset.repairHistory.map((r) => r.id));
+  const movedItems = dataset.maintenanceItems.filter((item) => item.catalogId != null && MOVED_REPAIR_CATALOG_IDS.has(item.catalogId));
+  if (movedItems.length === 0) {
+    // Still remove heater items.
+    const heaterItems = dataset.maintenanceItems.filter((item) => item.catalogId === "heater");
+    if (heaterItems.length === 0) return dataset;
+  }
+
+  const newRepairs = [...dataset.repairs];
+  const newRepairHistory = [...dataset.repairHistory];
+  const itemsToRemove = new Set<string>();
+  const recordsToRemove = new Set<string>();
+
+  // Remove heater entirely.
+  for (const item of dataset.maintenanceItems) {
+    if (item.catalogId === "heater") {
+      itemsToRemove.add(item.id);
+      for (const rec of dataset.serviceHistory) {
+        if (rec.maintenanceItemId === item.id) recordsToRemove.add(rec.id);
+      }
+    }
+  }
+
+  for (const item of movedItems) {
+    itemsToRemove.add(item.id);
+    if (!repairIds.has(item.id)) {
+      newRepairs.push({
+        id: item.id,
+        vehicleId: item.vehicleId,
+        catalogId: item.catalogId,
+        name: item.name,
+        icon: item.icon,
+        active: item.active,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      });
+      repairIds.add(item.id);
+    }
+    for (const rec of dataset.serviceHistory) {
+      if (rec.maintenanceItemId === item.id) {
+        recordsToRemove.add(rec.id);
+        if (!repairRecordIds.has(rec.id)) {
+          newRepairHistory.push({
+            id: rec.id,
+            repairId: item.id,
+            vehicleId: rec.vehicleId,
+            date: rec.date,
+            odometer: rec.odometer,
+            cost: rec.cost,
+            notes: rec.notes,
+            parts: null,
+            shop: null,
+            createdAt: rec.createdAt,
+          });
+          repairRecordIds.add(rec.id);
+        }
+      }
+    }
+  }
+
+  return {
+    ...dataset,
+    maintenanceItems: dataset.maintenanceItems.filter((item) => !itemsToRemove.has(item.id)),
+    serviceHistory: dataset.serviceHistory.filter((rec) => !recordsToRemove.has(rec.id)),
+    repairs: newRepairs,
+    repairHistory: newRepairHistory,
+  };
+}
+
+function migrateToRepairs(parsed: Record<string, unknown>): Record<string, unknown> {
+  // Ensure arrays exist; migration logic runs in normalize via migrateRepairsInDataset.
+  if (!Array.isArray(parsed.repairs)) parsed.repairs = [];
+  if (!Array.isArray(parsed.repairHistory)) parsed.repairHistory = [];
+  parsed.version = CURRENT_VERSION;
+  return parsed;
 }

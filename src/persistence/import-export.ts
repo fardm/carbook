@@ -62,6 +62,8 @@ const TOP_LEVEL_FIELDS = [
   "tires",
   "tireEvents",
   "tireEventItems",
+  "repairs",
+  "repairHistory",
 ] as const;
 
 const TIRE_POSITIONS = ["front_left", "front_right", "rear_left", "rear_right", "spare"] as const;
@@ -175,6 +177,10 @@ export function validateImportText(text: string): ImportResult {
   const tireEventIds = new Set<string>();
   validateTireEvents(raw.tireEvents, vehicleIds, tireEventIds, issues);
   validateTireEventItems(raw.tireEventItems, tireIds, tireEventIds, issues);
+
+  const repairIds = new Set<string>();
+  validateRepairs(raw.repairs, vehicleIds, repairIds, issues);
+  validateRepairHistory(raw.repairHistory, vehicleIds, repairIds, issues);
 
   if (issues.length > 0) return { ok: false, issues };
 
@@ -583,6 +589,8 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
           : null,
     })),
     tireEvents: raw.tireEvents as Dataset["tireEvents"],
+    repairs: raw.repairs as Dataset["repairs"],
+    repairHistory: raw.repairHistory as Dataset["repairHistory"],
     tireEventItems: (raw.tireEventItems as Dataset["tireEventItems"]).map((item) => ({
       ...item,
       newStatus:
@@ -709,6 +717,47 @@ function validateTireEventItems(
       type: "number",
       allowNull: true,
     }, (v) => v >= 0);
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
+  });
+}
+
+function validateRepairs(
+  raw: unknown,
+  vehicleIds: Set<string>,
+  seenIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  forEachRow(raw, "repairs", issues, (row, path) => {
+    checkId(row, path, seenIds, issues);
+    checkVehicleField(row, path, vehicleIds, issues);
+    checkField(issues, row, "catalogId", `${path}.catalogId`, { type: "string", allowNull: true });
+    checkField(issues, row, "name", `${path}.name`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "icon", `${path}.icon`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "active", `${path}.active`, { type: "boolean" });
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
+    checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
+  });
+}
+
+function validateRepairHistory(
+  raw: unknown,
+  vehicleIds: Set<string>,
+  repairIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  const seenIds = new Set<string>();
+  forEachRow(raw, "repairHistory", issues, (row, path) => {
+    checkId(row, path, seenIds, issues);
+    checkField(issues, row, "repairId", `${path}.repairId`, { type: "string", nonEmpty: true }, (v) =>
+      repairIds.has(v),
+    );
+    checkVehicleField(row, path, vehicleIds, issues);
+    checkField(issues, row, "date", `${path}.date`, { type: "string", nonEmpty: true }, (v) => isIsoDate(v));
+    checkField(issues, row, "odometer", `${path}.odometer`, { type: "number", allowNull: true }, (v) => Number.isInteger(v) && v >= 0);
+    checkField(issues, row, "cost", `${path}.cost`, { type: "number", allowNull: true }, (v) => v >= 0);
+    checkField(issues, row, "notes", `${path}.notes`, { type: "string" });
+    checkField(issues, row, "parts", `${path}.parts`, { type: "string", allowNull: true });
+    checkField(issues, row, "shop", `${path}.shop`, { type: "string", allowNull: true });
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
   });
 }

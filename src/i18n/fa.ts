@@ -12,6 +12,7 @@ export const fa = {
   nav: {
     vehicle: "خودروها",
     maintenance: "سرویس‌ها",
+    repairs: "تعمیرات",
     tires: "لاستیک‌ها",
     reminders: "یادآوری‌ها",
     settings: "تنظیمات",
@@ -386,6 +387,9 @@ export const fa = {
     maintenance: {
       title: "سرویس‌ها",
     },
+    repairs: {
+      title: "تعمیرات",
+    },
     vehicle: {
       title: "خودروها",
     },
@@ -709,7 +713,7 @@ export const fa = {
     cabinFilter: "فیلتر کابین",
     fuelFilter: "صافی/فیلتر سوخت",
     radiator: "رادیاتور",
-    cooler: "کولر",
+    cooler: "گاز کولر",
     heater: "بخاری",
     clutchDisc: "صفحه کلاج",
     exhaust: "اگزوز",

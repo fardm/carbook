@@ -2,6 +2,7 @@ import type { Dataset } from "../domain/types";
 import { defaultDataset, CURRENT_VERSION } from "../domain/defaults";
 import { canonicalIconForCatalogId } from "../domain/service-icon";
 import { normalizeReminders } from "../persistence/reminder-normalize";
+import { migrateRepairsInDataset } from "../persistence/repository";
 import type {
   MaintenanceItem,
   MaintenanceRule,
@@ -10,6 +11,8 @@ import type {
   ServiceRecord,
   Settings,
   Vehicle,
+  Repair,
+  RepairRecord,
 } from "../domain/types";
 
 /**
@@ -40,6 +43,8 @@ export const CLOUD_TABLES = {
   tires: "tires",
   tireEvents: "tire_events",
   tireEventItems: "tire_event_items",
+  repairs: "repairs",
+  repairHistory: "repair_history",
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -143,6 +148,32 @@ export interface ServiceRecordRow {
   odometer: number | null;
   notes: string;
   cost: number | null;
+  created_at: string;
+}
+
+export interface RepairRow {
+  id: string;
+  user_id: string;
+  vehicle_id: string | null;
+  catalog_id: string | null;
+  name: string;
+  icon: string;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RepairRecordRow {
+  id: string;
+  user_id: string;
+  repair_id: string;
+  vehicle_id: string | null;
+  date: string;
+  odometer: number | null;
+  cost: number | null;
+  notes: string;
+  parts: string | null;
+  shop: string | null;
   created_at: string;
 }
 
@@ -278,6 +309,36 @@ export function datasetToRecordRows(dataset: Dataset, userId: string): ServiceRe
   }));
 }
 
+export function datasetToRepairRows(dataset: Dataset, userId: string): RepairRow[] {
+  return dataset.repairs.map((repair) => ({
+    id: toUuid(repair.id, userId),
+    user_id: userId,
+    vehicle_id: repair.vehicleId ? toUuid(repair.vehicleId, userId) : null,
+    catalog_id: repair.catalogId,
+    name: repair.name,
+    icon: repair.icon,
+    active: repair.active,
+    created_at: repair.createdAt,
+    updated_at: repair.updatedAt,
+  }));
+}
+
+export function datasetToRepairRecordRows(dataset: Dataset, userId: string): RepairRecordRow[] {
+  return dataset.repairHistory.map((record) => ({
+    id: toUuid(record.id, userId),
+    user_id: userId,
+    repair_id: toUuid(record.repairId, userId),
+    vehicle_id: record.vehicleId ? toUuid(record.vehicleId, userId) : null,
+    date: record.date,
+    odometer: record.odometer,
+    cost: record.cost,
+    notes: record.notes,
+    parts: record.parts,
+    shop: record.shop,
+    created_at: record.createdAt,
+  }));
+}
+
 export function datasetToReminderRows(dataset: Dataset, userId: string): ReminderRow[] {
   return dataset.reminders.map((reminder) => ({
     id: toUuid(reminder.id, userId),
@@ -385,8 +446,10 @@ export function rowsToDataset(
   tires: TireRow[] = [],
   tireEvents: TireEventRow[] = [],
   tireEventItems: TireEventItemRow[] = [],
+  repairs: RepairRow[] = [],
+  repairHistory: RepairRecordRow[] = [],
 ): Dataset {
-  return {
+  const base: Dataset = {
     version: CURRENT_VERSION,
     exportedAt: null,
     vehicles: vehicles.map(rowToVehicle),
@@ -397,7 +460,11 @@ export function rowsToDataset(
     tires: tires.map(rowToTire),
     tireEvents: tireEvents.map(rowToTireEvent),
     tireEventItems: tireEventItems.map(rowToTireEventItem),
+    repairs: repairs.map(rowToRepair),
+    repairHistory: repairHistory.map(rowToRepairRecord),
   };
+  // Idempotent migration of moved service items into repairs (handles legacy cloud rows).
+  return migrateRepairsInDataset(base);
 }
 
 function rowToTire(row: TireRow): Dataset["tires"][number] {
@@ -500,6 +567,34 @@ function rowToRecord(row: ServiceRecordRow): ServiceRecord {
     odometer: row.odometer != null ? Number(row.odometer) : null,
     notes: row.notes,
     cost: row.cost != null ? Number(row.cost) : null,
+    createdAt: row.created_at,
+  };
+}
+
+function rowToRepair(row: RepairRow): Repair {
+  return {
+    id: row.id.toLowerCase(),
+    vehicleId: row.vehicle_id ? row.vehicle_id.toLowerCase() : null,
+    catalogId: row.catalog_id ?? null,
+    name: row.name,
+    icon: row.icon,
+    active: row.active,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function rowToRepairRecord(row: RepairRecordRow): RepairRecord {
+  return {
+    id: row.id.toLowerCase(),
+    repairId: row.repair_id.toLowerCase(),
+    vehicleId: row.vehicle_id ? row.vehicle_id.toLowerCase() : null,
+    date: row.date,
+    odometer: row.odometer != null ? Number(row.odometer) : null,
+    cost: row.cost != null ? Number(row.cost) : null,
+    notes: row.notes,
+    parts: row.parts ?? null,
+    shop: row.shop ?? null,
     createdAt: row.created_at,
   };
 }

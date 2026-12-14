@@ -96,6 +96,43 @@ export interface ServiceRecord {
   createdAt: string; // ISO datetime
 }
 
+/** A repair title tied to a vehicle (تعمیرات). */
+export interface Repair {
+  id: string;
+  /** Owning vehicle; null = unassigned. */
+  vehicleId: string | null;
+  /** Catalog template id; null for custom repairs. */
+  catalogId: string | null;
+  /** Display name — editable by the user. */
+  name: string;
+  /** Lucide icon name (kebab-case). */
+  icon: string;
+  /** False once the user deactivates the repair title. */
+  active: boolean;
+  createdAt: string; // ISO datetime
+  updatedAt: string; // ISO datetime
+}
+
+/** A single repair event (تعمیر). */
+export interface RepairRecord {
+  id: string;
+  repairId: string;
+  /** Owning vehicle (the repair's vehicle at record time); null when unassigned. */
+  vehicleId: string | null;
+  /** "yyyy-mm-dd". */
+  date: string;
+  /** Odometer at repair time in km; null when unknown. */
+  odometer: number | null;
+  /** Optional cost. */
+  cost: number | null;
+  notes: string;
+  /** Replaced parts (optional). */
+  parts: string | null;
+  /** Repair shop (optional). */
+  shop: string | null;
+  createdAt: string; // ISO datetime
+}
+
 /** Configurable status thresholds (§29). Values are percentages of remaining
  * configured life. Defaults live in defaults.ts; semantics are applied by the
  * Phase 3 calculation engine. */
@@ -205,6 +242,10 @@ export interface Dataset {
   vehicles: Vehicle[];
   maintenanceItems: MaintenanceItem[];
   serviceHistory: ServiceRecord[];
+  /** Independent repair titles (تعمیرات). */
+  repairs: Repair[];
+  /** Repair events (تعمیرات). */
+  repairHistory: RepairRecord[];
   /** User reminders (یادآوری‌ها) — added in v10 alongside the existing data. */
   reminders: Reminder[];
   settings: Settings;

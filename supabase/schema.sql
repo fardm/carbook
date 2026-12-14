@@ -72,6 +72,38 @@ create table if not exists public.service_history (
 );
 
 -- ---------------------------------------------------------------------------
+-- repairs  (Repair title; no health/lifetime calculation)
+-- ---------------------------------------------------------------------------
+create table if not exists public.repairs (
+  id          uuid primary key,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  vehicle_id  uuid references public.vehicles (id) on delete cascade,
+  catalog_id  text,
+  name        text not null,
+  icon        text not null,
+  active      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
+-- repair_history  (RepairRecord)
+-- ---------------------------------------------------------------------------
+create table if not exists public.repair_history (
+  id         uuid primary key,
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  repair_id  uuid not null references public.repairs (id) on delete cascade,
+  vehicle_id uuid references public.vehicles (id) on delete cascade,
+  date       date not null,
+  odometer   numeric,
+  cost       numeric,
+  notes      text not null default '',
+  parts      text,
+  shop       text,
+  created_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
 -- tires  (independent tire entities; position is only the current location)
 -- ---------------------------------------------------------------------------
 create table if not exists public.tires (
@@ -182,7 +214,7 @@ do $$
 declare
   t text;
 begin
-  for t in select * from unnest(array['vehicles', 'maintenance_items', 'service_history', 'tires', 'tire_events', 'tire_event_items', 'reminders', 'app_settings'])
+  for t in select * from unnest(array['vehicles', 'maintenance_items', 'service_history', 'repairs', 'repair_history', 'tires', 'tire_events', 'tire_event_items', 'reminders', 'app_settings'])
   loop
     execute format('alter table public.%I enable row level security;', t);
     execute format('alter table public.%I force row level security;', t);
@@ -227,6 +259,9 @@ end $$;
 create index if not exists vehicles_user_id_idx            on public.vehicles (user_id);
 create index if not exists maintenance_items_user_id_idx   on public.maintenance_items (user_id);
 create index if not exists service_history_user_id_idx     on public.service_history (user_id);
+create index if not exists repairs_user_id_idx             on public.repairs (user_id);
+create index if not exists repair_history_user_id_idx      on public.repair_history (user_id);
+create index if not exists repair_history_repair_id_idx    on public.repair_history (repair_id);
 create index if not exists reminders_user_id_idx           on public.reminders (user_id);
 create index if not exists tires_user_id_idx               on public.tires (user_id);
 create index if not exists tires_vehicle_id_idx            on public.tires (vehicle_id);

@@ -124,14 +124,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     kmRange: [30000, 60000],
   },
 
-  {
-    id: "radiator",
-    category: "filters",
-    icon: "radiator",
-    suggestedKm: 50000,
-    kmRange: [40000, 60000],
-  },
-
   // --- HVAC ---
   {
     id: "cooler",
@@ -140,15 +132,36 @@ export const CATALOG: readonly CatalogEntry[] = [
     suggestedKm: 40000,
     kmRange: [30000, 50000],
   },
-  {
-    id: "heater",
-    category: "other",
-    icon: "air-conditioner",
-    suggestedKm: 40000,
-    kmRange: [30000, 50000],
-  },
-
   // --- Transmission ---
+  {
+    id: "hydraulicBelt",
+    category: "other",
+    icon: "timing-belt",
+    suggestedKm: 80000,
+    kmRange: [30000, 60000],
+  }
+];
+
+const entryById = new Map<string, CatalogEntry>(CATALOG.map((entry) => [entry.id, entry]));
+
+export function catalogEntry(id: string): CatalogEntry | null {
+  return entryById.get(id) ?? null;
+}
+
+/** Returns the localized service name for a catalog service ID. */
+export function serviceName(serviceId: string): string {
+  return t(`catalog.${serviceId}` as any);
+}
+
+
+export const REPAIR_CATALOG: readonly CatalogEntry[] = [
+  {
+    id: "radiator",
+    category: "filters",
+    icon: "radiator",
+    suggestedKm: 50000,
+    kmRange: [40000, 60000],
+  },
   {
     id: "clutchDisc",
     category: "other",
@@ -170,22 +183,4 @@ export const CATALOG: readonly CatalogEntry[] = [
     suggestedKm: 40000,
     kmRange: [30000, 60000],
   },
-  {
-    id: "hydraulicBelt",
-    category: "other",
-    icon: "timing-belt",
-    suggestedKm: 80000,
-    kmRange: [30000, 60000],
-  }
 ];
-
-const entryById = new Map<string, CatalogEntry>(CATALOG.map((entry) => [entry.id, entry]));
-
-export function catalogEntry(id: string): CatalogEntry | null {
-  return entryById.get(id) ?? null;
-}
-
-/** Returns the localized service name for a catalog service ID. */
-export function serviceName(serviceId: string): string {
-  return t(`catalog.${serviceId}` as any);
-}

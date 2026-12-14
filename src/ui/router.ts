@@ -19,10 +19,12 @@
 
 /** Matches `#/maintenance/<id>` (single path segment after the view). */
 const MAINTENANCE_DETAIL_RE = /^\/maintenance\/([^/]+)$/;
+const REPAIR_DETAIL_RE = /^\/repairs\/([^/]+)$/;
 const TIRE_DETAIL_RE = /^\/tires\/([^/]+)$/;
 
 export type RouteId =
   | "maintenance"
+  | "repairs"
   | "vehicle"
   | "tires"
   | "reminders"
@@ -46,6 +48,7 @@ export interface RouteDef {
 export const routes: readonly RouteDef[] = [
   { id: "vehicle", hash: "/vehicle", icon: "car-front" },
   { id: "maintenance", hash: "/maintenance", icon: "wrench" },
+  { id: "repairs", hash: "/repairs", icon: "wrench" },
   { id: "tires", hash: "/tires", icon: "tire" },
   { id: "reminders", hash: "/reminders", icon: "bell" },
   { id: "settings", hash: "/settings", icon: "settings" },
@@ -76,6 +79,7 @@ export function parseHash(hash: string): RouteId {
   if (match) return match.id;
   // Detail sub-hash of a view: same route (nav stays highlighted).
   if (MAINTENANCE_DETAIL_RE.test(path)) return "maintenance";
+  if (REPAIR_DETAIL_RE.test(path)) return "repairs";
   if (TIRE_DETAIL_RE.test(path)) return "tires";
   return DEFAULT_ROUTE;
 }
@@ -197,4 +201,13 @@ export function hashFor(id: RouteId): string {
 /** The detail hash for an item: `#/maintenance/<itemId>`. */
 export function maintenanceDetailHash(itemId: string): string {
   return `#/maintenance/${encodeURIComponent(itemId)}`;
+}
+
+export function repairIdFromHash(hash: string): string | null {
+  const match = REPAIR_DETAIL_RE.exec(pathOf(hash));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+export function repairDetailHash(repairId: string): string {
+  return `#/repairs/${encodeURIComponent(repairId)}`;
 }

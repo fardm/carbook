@@ -22,6 +22,8 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
   const serviceIds = new Map<string, string>();
   const tireIds = new Map<string, string>();
   const tireEventIds = new Map<string, string>();
+  const repairIds = new Map<string, string>();
+  const repairRecordIds = new Map<string, string>();
 
   const remap = (map: Map<string, string>, id: string): string => {
     if (id === "") return id;
@@ -79,6 +81,17 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
       tireEventId: remap(tireEventIds, item.tireEventId),
       tireId: remap(tireIds, item.tireId),
       newTireId: item.newTireId ? remap(tireIds, item.newTireId) : null,
+    })),
+    repairs: dataset.repairs.map((repair) => ({
+      ...repair,
+      id: remap(repairIds, repair.id),
+      vehicleId: repair.vehicleId ? remap(vehicleIds, repair.vehicleId) : null,
+    })),
+    repairHistory: dataset.repairHistory.map((record) => ({
+      ...record,
+      id: remap(repairRecordIds, record.id),
+      repairId: remap(repairIds, record.repairId),
+      vehicleId: record.vehicleId ? remap(vehicleIds, record.vehicleId) : null,
     })),
   };
 }

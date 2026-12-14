@@ -1,6 +1,7 @@
 import type { RouteId } from "../ui/router";
 import { leaveAccountView, renderAccount } from "./account";
 import { renderReminders } from "./reminders";
+import { renderRepairs } from "./repairs";
 import { renderServices } from "./services";
 import { renderSettings } from "./settings";
 import { renderTires } from "./tires";
@@ -11,6 +12,7 @@ export type ViewRenderer = (container: HTMLElement) => (() => void) | void;
 
 const views: Record<RouteId, ViewRenderer> = {
   maintenance: renderServices,
+  repairs: renderRepairs,
   vehicle: renderVehicle,
   tires: renderTires,
   reminders: renderReminders,

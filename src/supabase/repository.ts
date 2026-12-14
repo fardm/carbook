@@ -11,6 +11,8 @@ import {
   datasetToTireEventItemRows,
   datasetToTireEventRows,
   datasetToTireRows,
+  datasetToRepairRows,
+  datasetToRepairRecordRows,
   datasetToVehicleRows,
   rowsToDataset,
   type MaintenanceItemRow,
@@ -20,6 +22,8 @@ import {
   type TireEventItemRow,
   type TireEventRow,
   type TireRow,
+  type RepairRow,
+  type RepairRecordRow,
   type VehicleRow,
 } from "./cloud-dataset";
 
@@ -45,7 +49,7 @@ export class SupabaseRepository implements AsyncRepository {
    * misconfiguration) throws so the caller can decide — silently returning
    * defaults would risk OVERWRITING cloud data with an empty dataset. */
   async load(): Promise<Dataset> {
-    const [vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems] =
+    const [vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems, repairs, repairHistory] =
       await Promise.all([
         this.select<VehicleRow>(CLOUD_TABLES.vehicles),
         this.select<MaintenanceItemRow>(CLOUD_TABLES.maintenanceItems),
@@ -55,8 +59,10 @@ export class SupabaseRepository implements AsyncRepository {
         this.select<TireRow>(CLOUD_TABLES.tires),
         this.select<TireEventRow>(CLOUD_TABLES.tireEvents),
         this.select<TireEventItemRow>(CLOUD_TABLES.tireEventItems),
+        this.select<RepairRow>(CLOUD_TABLES.repairs),
+        this.select<RepairRecordRow>(CLOUD_TABLES.repairHistory),
       ]);
-    if (this.isEmptyCloud(vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems)) {
+    if (this.isEmptyCloud(vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems, repairs, repairHistory)) {
       // Empty account: return the default dataset. Settings will be
       // seeded on the first save. Previously, save(defaultDataset())
       // was called here which would deleteMissing() on every table,
@@ -73,6 +79,8 @@ export class SupabaseRepository implements AsyncRepository {
       tires,
       tireEvents,
       tireEventItems,
+      repairs,
+      repairHistory,
     );
   }
 
@@ -86,6 +94,7 @@ export class SupabaseRepository implements AsyncRepository {
     await this.saveReminders(stamp);
     await this.saveSettings(stamp);
     await this.saveTires(stamp);
+    await this.saveRepairs(stamp);
   }
 
   /** Deletes ALL of the user's rows (used by account deletion flows and
@@ -94,6 +103,8 @@ export class SupabaseRepository implements AsyncRepository {
     await this.deleteFrom(CLOUD_TABLES.tireEventItems);
     await this.deleteFrom(CLOUD_TABLES.tireEvents);
     await this.deleteFrom(CLOUD_TABLES.tires);
+    await this.deleteFrom(CLOUD_TABLES.repairHistory);
+    await this.deleteFrom(CLOUD_TABLES.repairs);
     await this.deleteFrom(CLOUD_TABLES.serviceHistory);
     await this.deleteFrom(CLOUD_TABLES.maintenanceItems);
     await this.deleteFrom(CLOUD_TABLES.reminders);
@@ -219,6 +230,15 @@ export class SupabaseRepository implements AsyncRepository {
     if (error) throw error;
   }
 
+  private async saveRepairs(dataset: Dataset): Promise<void> {
+    const repairRows = datasetToRepairRows(dataset, this.userId);
+    const recordRows = datasetToRepairRecordRows(dataset, this.userId);
+    if (repairRows.length > 0) await this.upsert(CLOUD_TABLES.repairs, repairRows);
+    if (recordRows.length > 0) await this.upsert(CLOUD_TABLES.repairHistory, recordRows);
+    await this.deleteMissing(CLOUD_TABLES.repairHistory, recordRows.map((r) => r.id));
+    await this.deleteMissing(CLOUD_TABLES.repairs, repairRows.map((r) => r.id));
+  }
+
   private async saveSettings(dataset: Dataset): Promise<void> {
     // app_settings is keyed by user_id (one row per user) — there is no `id`
     // column, so the conflict target MUST be user_id. Upserting with an
@@ -274,6 +294,8 @@ export class SupabaseRepository implements AsyncRepository {
     tires: TireRow[],
     tireEvents: TireEventRow[],
     tireEventItems: TireEventItemRow[],
+    repairs: RepairRow[],
+    repairHistory: RepairRecordRow[],
   ): boolean {
     return (
       vehicles.length === 0 &&
@@ -283,7 +305,9 @@ export class SupabaseRepository implements AsyncRepository {
       settings == null &&
       tires.length === 0 &&
       tireEvents.length === 0 &&
-      tireEventItems.length === 0
+      tireEventItems.length === 0 &&
+      repairs.length === 0 &&
+      repairHistory.length === 0
     );
   }
 }
