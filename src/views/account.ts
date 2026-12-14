@@ -18,17 +18,20 @@ import {
 } from "../supabase/data-source";
 import { hasMeaningfulData, countDataset, type DatasetCounts } from "../supabase/cloud-dataset";
 import { cloudAccountHasData, migrateGuestDataToCloud } from "../supabase/migration";
+import { loadDisplayName, saveDisplayName } from "../supabase/profile";
+import { deleteAccount } from "../supabase/delete-account";
 
 /**
- * Account page — the dedicated account route (#/account), deliberately
- * minimal. Four visual rows separated by the app's hairline dividers:
+ * Account page — the dedicated account route (#/account): one centered card
+ * with three divided rows, and logout outside the card.
  *
  *   # حساب کاربری
- *   ایمیل  <user email>
- *   ────────────────
- *   تغییر رمز عبور      ← opens the change-password modal
- *   ────────────────
- *   خروج از حساب        ← the existing auth.signOut() flow
+ *   ┌ نام        <display name>   ✎  ← inline editor, saved in profiles
+ *   │ ایمیل      <user email>        (read-only, from auth.users)
+ *   │ رمز عبور   وضعیت             ✎  ← opens the change-password modal
+ *   │ 🗑 حذف حساب کاربری             ← confirm modal → server-side delete
+ *   └
+ *   خروج از حساب                  ← the existing auth.signOut() flow
  *
  * No explanatory text anywhere. The password form lives in the modal (the
  * project's .modal component, like add/edit/delete vehicle); the update
@@ -46,7 +49,7 @@ import { cloudAccountHasData, migrateGuestDataToCloud } from "../supabase/migrat
 /* ------------------------------------------------------------------ */
 
 type MigrationChoice = "pending" | "accepted" | "declined";
-type Modal = null | "password" | "logout";
+type Modal = null | "password" | "logout" | "delete";
 
 interface AccountViewState {
   /** Which modal is open: the change-password dialog or the logout
@@ -65,6 +68,14 @@ interface AccountViewState {
   migration: (MigrationChoice | "offer") | null;
   migrationCounts: DatasetCounts | null;
   migrationErrorKey: string | null;
+  /** Display name from public.profiles; null = not loaded yet. */
+  name: string | null;
+  nameLoaded: boolean;
+  /** Inline name editor is open. */
+  editingName: boolean;
+  nameErrorKey: string | null;
+  /** Delete-account failure (mapped key); null = hidden. */
+  deleteErrorKey: string | null;
 }
 
 const state: AccountViewState = {
@@ -77,16 +88,31 @@ const state: AccountViewState = {
   migration: null,
   migrationCounts: null,
   migrationErrorKey: null,
+  name: null,
+  nameLoaded: false,
+  editingName: false,
+  nameErrorKey: null,
+  deleteErrorKey: null,
 };
+
+/** Incremented on every mount; an async name load that finishes after the
+ * user left the page must not redraw it. */
+let accountViewToken = 0;
 
 /** Clears the view-local state when the user navigates away from the page. */
 export function leaveAccountView(): void {
+  accountViewToken += 1;
   state.modal = null;
   state.busy = false;
   state.newPasswordErrorKey = null;
   state.confirmErrorKey = null;
   state.changeErrorKey = null;
   state.formValues = {};
+  state.editingName = false;
+  state.nameErrorKey = null;
+  state.deleteErrorKey = null;
+  state.nameLoaded = false;
+  state.name = null;
   // Migration state survives navigation on purpose: it is a ONE-TIME offer
   // after sign-in, not page-local form state. It is consumed by showing the
   // offer (accepted / declined) or by the next auth transition.
@@ -118,6 +144,8 @@ export function renderAccount(container: HTMLElement): (() => void) | void {
     return;
   }
 
+  accountViewToken += 1;
+  const token = accountViewToken;
   const draw = (): void => {
     container.innerHTML = accountViewHtml();
     bind(container);
@@ -125,6 +153,7 @@ export function renderAccount(container: HTMLElement): (() => void) | void {
     bindFloatingFields(container);
   };
   draw();
+  void loadNameOnce(container, token);
   // The modal's half-typed fields and the offer must NOT be redrawn (and
   // their input wiped) by unrelated store updates — the view subscribes
   // only to the auth controller while mounted.
@@ -139,28 +168,137 @@ export function renderAccount(container: HTMLElement): (() => void) | void {
   });
 }
 
+/** Reads the display name once per mount, then redraws with it. */
+async function loadNameOnce(container: HTMLElement, token: number): Promise<void> {
+  if (state.nameLoaded) return;
+  const client = getSupabase();
+  const user = auth.getUser();
+  if (!client || !user) {
+    state.nameLoaded = true;
+    return;
+  }
+  try {
+    state.name = await loadDisplayName(client, user.id);
+  } catch {
+    // No row yet (or offline): the empty state is shown instead of an error;
+    // saving still works and creates the row.
+    state.name = "";
+  }
+  state.nameLoaded = true;
+  if (token !== accountViewToken) return;
+  redraw(container);
+}
+
 function accountViewHtml(): string {
   const user = auth.getUser();
   if (!user) return "";
   return `
-    <div class="view-stack">
+    <div class="view-stack account-view">
       <h1 class="view-title">${t("view.account.title")}</h1>
-      <div class="account-email">
-        <span class="account-list__label">${t("account.emailLabel")}</span>
-        <span class="account-list__value" dir="ltr">${escHtml(user.email)}</span>
-      </div>
-      <div class="account-actions">
-        <button type="button" class="btn btn--secondary js-open-password">
-          ${t("account.setPasswordChangeButton")}
-        </button>
+      <section class="card account-card">
+        ${nameRowHtml()}
+        <div class="account-row">
+          <div class="account-row__main">
+            <span class="account-row__label">${t("account.emailLabel")}</span>
+            <span class="account-row__value" dir="ltr">${escHtml(user.email)}</span>
+          </div>
+        </div>
+        <div class="account-row">
+          <div class="account-row__main">
+            <span class="account-row__label">${t("account.passwordLabel")}</span>
+            <span class="account-row__value">${
+              user.hasPassword ? t("account.passwordSet") : t("account.passwordNotSet")
+            }</span>
+          </div>
+          <button type="button" class="icon-btn js-open-password"
+            aria-label="${t("account.editPassword")}">
+            <span data-icon="pencil"></span>
+          </button>
+        </div>
+        <div class="account-row account-row--danger">
+          <button type="button" class="btn btn--text account-delete js-delete-start">
+            <span data-icon="trash-2" aria-hidden="true"></span>
+            ${t("account.deleteAccount")}
+          </button>
+        </div>
+      </section>
+      <div class="account-footer">
         <button type="button" class="btn btn--danger-outline js-logout-start">
+          <span data-icon="log-out" aria-hidden="true"></span>
           ${t("account.logoutButton")}
         </button>
       </div>
     </div>
     ${passwordModalHtml()}
     ${logoutConfirmModalHtml()}
+    ${deleteModalHtml()}
     ${migrationModalHtml()}
+  `;
+}
+
+/** Row 1: the name, or its inline editor while the pencil is active. */
+function nameRowHtml(): string {
+  if (state.editingName) {
+    return `
+      <div class="account-row account-row--editing">
+        <form class="account-name-form" novalidate>
+          <div class="field">
+            <label class="field__label" for="account-name">${t("account.nameLabel")}</label>
+            <input class="field__input" id="account-name" name="displayName" type="text"
+              maxlength="60" autocomplete="name"
+              value="${escHtml(state.formValues["account-name"] ?? state.name ?? "")}" />
+            ${fieldErrorHtml(state.nameErrorKey)}
+          </div>
+          <button type="submit" class="btn btn--filled" ${state.busy ? "disabled" : ""}>
+            ${state.busy ? t("account.working") : t("account.saveName")}
+          </button>
+        </form>
+      </div>
+    `;
+  }
+  return `
+    <div class="account-row">
+      <div class="account-row__main">
+        <span class="account-row__label">${t("account.nameLabel")}</span>
+        <span class="account-row__value">${
+          state.name ? escHtml(state.name) : t("account.nameEmpty")
+        }</span>
+      </div>
+      <button type="button" class="icon-btn js-edit-name" aria-label="${t("account.editName")}">
+        <span data-icon="pencil"></span>
+      </button>
+    </div>
+  `;
+}
+
+/** Last row of the card: account deletion with its confirm modal. */
+function deleteModalHtml(): string {
+  if (state.modal !== "delete") return "";
+  const errorHtml = state.deleteErrorKey
+    ? `<div class="box box--error" role="alert"><span data-icon="circle-alert"></span><span>${escHtml(
+        t(state.deleteErrorKey as never),
+      )}</span></div>`
+    : "";
+  return `
+    <div class="modal-overlay account-overlay">
+      <div class="modal account-modal" role="alertdialog" aria-modal="true"
+        aria-label="${t("account.deleteAccount")}">
+        <div class="form">
+          <div class="form__title">${t("account.deleteAccount")}</div>
+          <div class="box box--danger">
+            <span data-icon="circle-alert"></span>
+            <span>${t("account.deleteWarning")}</span>
+          </div>
+          ${errorHtml}
+          <div class="form__actions">
+            <button type="button" class="btn btn--text js-delete-cancel">${t("common.cancel")}</button>
+            <button type="button" class="btn btn--danger js-delete-confirm" ${
+              state.busy ? "disabled" : ""
+            }>${state.busy ? t("account.working") : t("account.deleteConfirm")}</button>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -296,6 +434,20 @@ function bind(container: HTMLElement): void {
   // vehicle/item forms use so re-renders never wipe user input).
   container.addEventListener("input", onModalInput);
 
+  container.querySelector(".js-edit-name")?.addEventListener("click", () => {
+    state.editingName = true;
+    state.nameErrorKey = null;
+    state.formValues["account-name"] = state.name ?? "";
+    redraw(container);
+    container.querySelector<HTMLInputElement>("#account-name")?.focus();
+  });
+
+  const nameForm = container.querySelector<HTMLFormElement>(".account-name-form");
+  nameForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submitName(container, nameForm);
+  });
+
   container.querySelector(".js-open-password")?.addEventListener("click", () => {
     state.modal = "password";
     state.changeErrorKey = null;
@@ -326,6 +478,17 @@ function bind(container: HTMLElement): void {
     void submitPasswordChange(container, form);
   });
 
+  container.querySelector(".js-delete-start")?.addEventListener("click", () => {
+    state.modal = "delete";
+    state.deleteErrorKey = null;
+    redraw(container);
+  });
+  container.querySelector(".js-delete-cancel")?.addEventListener("click", () => {
+    closeModal();
+  });
+  container.querySelector(".js-delete-confirm")?.addEventListener("click", () => {
+    void performDeleteAccount(container);
+  });
   container.querySelector(".js-logout-start")?.addEventListener("click", () => {
     // Ask first: only the confirm button signs out.
     state.modal = "logout";
@@ -350,6 +513,10 @@ function bind(container: HTMLElement): void {
 function onModalInput(event: Event): void {
   const input = event.target as HTMLElement | null;
   if (!input || !input.id) return;
+  if (input.id === "account-name" && input instanceof HTMLInputElement) {
+    state.formValues["account-name"] = input.value;
+    return;
+  }
   if (state.modal !== "password") return;
   if (input instanceof HTMLInputElement && input.type === "password") {
     state.formValues[input.id] = input.value;
@@ -401,6 +568,76 @@ async function submitPasswordChange(container: HTMLElement, form: HTMLFormElemen
     state.busy = false;
     redraw(container);
   }
+}
+
+/* --- Display name (public.profiles, own row only) --- */
+
+async function submitName(
+  container: HTMLElement,
+  form: HTMLFormElement,
+): Promise<void> {
+  if (state.busy) return;
+  const name = (form.querySelector<HTMLInputElement>("#account-name")?.value ?? "").trim();
+  if (name === "") {
+    state.nameErrorKey = "account.nameRequired";
+    redraw(container);
+    return;
+  }
+  const client = getSupabase();
+  const user = auth.getUser();
+  if (!client || !user) {
+    state.nameErrorKey = "account.nameSaveFailed";
+    redraw(container);
+    return;
+  }
+  state.busy = true;
+  state.nameErrorKey = null;
+  redraw(container);
+  try {
+    state.name = await saveDisplayName(client, user.id, name);
+    state.nameLoaded = true;
+    state.editingName = false;
+    state.busy = false;
+    state.formValues = {};
+    redraw(container);
+    showToast(t("account.nameSaved"));
+  } catch {
+    state.busy = false;
+    // Keep the editor open with the typed value so the user can retry.
+    state.nameErrorKey = "account.nameSaveFailed";
+    redraw(container);
+  }
+}
+
+/* --- Account deletion (server-side edge function; RLS untouched) --- */
+
+async function performDeleteAccount(container: HTMLElement): Promise<void> {
+  if (state.busy) return;
+  const client = getSupabase();
+  if (!client) {
+    state.deleteErrorKey = "account.deleteFailed";
+    redraw(container);
+    return;
+  }
+  state.busy = true;
+  state.deleteErrorKey = null;
+  redraw(container);
+  try {
+    await deleteAccount(client);
+  } catch {
+    state.busy = false;
+    state.deleteErrorKey = "account.deleteFailed";
+    redraw(container);
+    return;
+  }
+  // The account no longer exists: drop the local session and leave the page.
+  try {
+    await auth.signOut();
+  } catch {
+    // Already deleted server-side; the redirect below still applies.
+  }
+  state.busy = false;
+  window.location.hash = hashFor(DEFAULT_ROUTE);
 }
 
 /** The shared toast (same element/style as the login toast in ui/account). */

@@ -12,14 +12,41 @@ import { renderAccount } from "../src/views/account";
 
 type AuthEventCallback = (event: string, session: unknown) => void;
 
-/** Minimal Supabase auth double: records updateUser/signOut calls. */
-function fakeSupabaseAuth(options?: { updateError?: { message: string; status?: number } }) {
+/** Minimal Supabase double: auth, the profiles row and the delete function. */
+function fakeSupabaseAuth(options?: {
+  updateError?: { message: string; status?: number };
+  deleteError?: { message: string; status?: number };
+  displayName?: string;
+}) {
   const calls: Array<{ fn: string; args: unknown }> = [];
   const listeners = new Set<AuthEventCallback>();
   let session: unknown = null;
+  let displayName = options?.displayName ?? null;
   const client = {
-    from: () => {
-      throw new Error("not used here");
+    from: (table: string) => {
+      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: displayName == null ? null : { display_name: displayName },
+              error: null,
+            }),
+          }),
+        }),
+        upsert: async (row: { id: string; display_name: string }) => {
+          displayName = row.display_name;
+          calls.push({ fn: "upsertProfile", args: row });
+          return { error: null };
+        },
+      };
+    },
+    functions: {
+      invoke: vi.fn(async (name: string) => {
+        calls.push({ fn: "invoke", args: name });
+        if (options?.deleteError) return { data: null, error: options.deleteError };
+        return { data: { deleted: true }, error: null };
+      }),
     },
     auth: {
       getSession: vi.fn(async () => ({ data: { session }, error: null })),
@@ -47,7 +74,9 @@ function fakeSupabaseAuth(options?: { updateError?: { message: string; status?: 
     calls,
     /** Signs a user in through the SDK event path. */
     signInAs: () => {
-      session = { user: { id: USER_ID, email: EMAIL } };
+      session = {
+        user: { id: USER_ID, email: EMAIL, app_metadata: { providers: ["email"] } },
+      };
       for (const callback of listeners) callback("SIGNED_IN", session);
     },
   };
@@ -71,6 +100,8 @@ async function renderSignedIn(
   document.body.appendChild(container);
   const dispose = renderAccount(container);
   if (typeof dispose === "function") disposers.push(dispose);
+  // Let the async display-name load land.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   return { container, supabase };
 }
 
@@ -124,20 +155,71 @@ describe("account page", () => {
     window.location.hash = "";
   });
 
-  it("renders title, email, change-password and logout actions — no inline form", async () => {
-    const { container } = await renderSignedIn();
+  it("renders one central card: name, email, password status, delete", async () => {
+    const { container } = await renderSignedIn({ displayName: "رضا" });
 
     const html = container.innerHTML;
     expect(container.querySelector(".view-title")?.textContent).toContain("حساب کاربری");
+    expect(container.querySelector(".account-card")).not.toBeNull();
     expect(html).toContain(EMAIL); // signup/login email
-    expect(container.querySelector(".js-open-password")?.textContent).toContain("تنظیم / تغییر رمز عبور");
-    expect(container.querySelector(".js-logout-start")?.textContent).toContain("خروج از حساب");
-    // Not a form page: no password fields inline, no cards.
+    expect(html).toContain("رضا"); // stored display name
+    expect(container.querySelector(".js-edit-name")).not.toBeNull();
+    expect(container.textContent).toContain("تنظیم شده");
+    expect(container.querySelector(".js-delete-start")?.textContent).toContain(
+      "حذف حساب کاربری",
+    );
+    // Logout sits OUTSIDE the card.
+    expect(container.querySelector(".account-card .js-logout-start")).toBeNull();
+    expect(container.querySelector(".account-footer .js-logout-start")?.textContent).toContain(
+      "خروج از حساب",
+    );
+    // No inline password fields until the modal opens.
     expect(html).not.toContain('id="account-new-password"');
     expect(html).not.toContain('id="account-confirm-password"');
-    // No explanatory paragraphs / helper text.
-    expect(html).not.toContain("باقی می‌مانند"); // old logout cloud note
-    expect(html).not.toContain("احراز هویت"); // old change-password intro
+  });
+
+  it("saves the name from the inline editor and keeps it on the page", async () => {
+    const { container, supabase } = await renderSignedIn();
+
+    container.querySelector<HTMLButtonElement>(".js-edit-name")!.click();
+    const input = container.querySelector<HTMLInputElement>("#account-name")!;
+    expect(input).not.toBeNull();
+    input.value = "  مریم  ";
+    container
+      .querySelector<HTMLFormElement>(".account-name-form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(supabase.calls).toContainEqual({
+      fn: "upsertProfile",
+      args: { id: USER_ID, display_name: "مریم" },
+    });
+    expect(container.querySelector(".account-name-form")).toBeNull();
+    expect(container.textContent).toContain("مریم");
+  });
+
+  it("asks before deleting the account, then calls the server function", async () => {
+    const { container, supabase } = await renderSignedIn();
+
+    container.querySelector<HTMLButtonElement>(".js-delete-start")!.click();
+    const modal = container.querySelector<HTMLElement>(".modal[role='alertdialog']")!;
+    expect(modal.textContent).toContain("تمام خودروها");
+    expect(container.querySelector(".js-delete-cancel")?.textContent).toContain("انصراف");
+    expect(container.querySelector(".js-delete-confirm")?.textContent).toContain("تأیید حذف");
+    expect(supabase.calls).toEqual([]);
+
+    // انصراف closes the dialog without calling anything.
+    container.querySelector<HTMLButtonElement>(".js-delete-cancel")!.click();
+    expect(container.querySelector(".modal")).toBeNull();
+    expect(supabase.calls).toEqual([]);
+
+    // تأیید حذف runs the server-side delete, then signs out locally.
+    container.querySelector<HTMLButtonElement>(".js-delete-start")!.click();
+    container.querySelector<HTMLButtonElement>(".js-delete-confirm")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(supabase.calls[0]).toEqual({ fn: "invoke", args: "delete-account" });
+    expect(window.location.hash).toBe("#/vehicle");
   });
 
   it("opens the change-password modal (the shared .modal component) on click", async () => {

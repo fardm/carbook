@@ -27,6 +27,9 @@ import { getSupabase } from "./client";
 export interface AccountUser {
   id: string;
   email: string;
+  /** True when an email/password identity exists (Google-only users have
+   * no password yet). Drives the password status on the account page. */
+  hasPassword: boolean;
 }
 
 type AuthListener = (user: AccountUser | null) => void;
@@ -190,7 +193,17 @@ class AuthController {
 
   /** Test hook: pretend a session exists / ended without a server round-trip. */
   setUserDirect(user: AccountUser | null): void {
-    this.applySession(user ? ({ user: { id: user.id, email: user.email } } as unknown as Session) : null);
+    this.applySession(
+      user
+        ? ({
+            user: {
+              id: user.id,
+              email: user.email,
+              app_metadata: { providers: user.hasPassword ? ["email"] : ["google"] },
+            },
+          } as unknown as Session)
+        : null,
+    );
   }
 
   /** Test hook: resets the controller to its pre-initialize state so a
@@ -212,8 +225,13 @@ class AuthController {
   }
 
   private applySession(session: Session | null): void {
+    const providers = (session?.user?.app_metadata?.providers ?? []) as unknown[];
     const next: AccountUser | null = session?.user
-      ? { id: session.user.id, email: session.user.email ?? "" }
+      ? {
+          id: session.user.id,
+          email: session.user.email ?? "",
+          hasPassword: providers.includes("email"),
+        }
       : null;
     // Startup gate: while restoration is still in flight, a null session is
     // the SDK's transient "not loaded yet" state (INITIAL_SESSION(null), an

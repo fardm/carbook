@@ -3324,24 +3324,81 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   width: min(420px, 100%);
 }
 
-/* Account page — email box and compact action buttons. */
-.account-email {
+/* Account page — one centered card, three divided rows, logout below it. */
+.account-view {
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+}
+
+.account-card {
+  padding: 0;
+}
+
+.account-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--md-space-3);
   min-height: 56px;
   padding: var(--md-space-3) var(--md-space-4);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--md-shape-medium);
 }
 
-.account-actions {
+/* Divider between rows, never around the card. */
+.account-row + .account-row {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.account-row__main {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--md-space-3);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.account-row__label {
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: var(--md-typescale-label-medium);
+}
+
+.account-row__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--md-typescale-body-large);
+}
+
+/* Inline name editor takes the whole row. */
+.account-row--editing {
+  display: block;
+}
+
+.account-name-form {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--md-space-2);
+}
+
+.account-name-form .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.account-row--danger {
+  justify-content: flex-start;
+}
+
+.account-delete {
+  color: var(--md-sys-color-error);
+}
+
+.account-delete:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-error) 10%, transparent);
+}
+
+.account-footer {
+  display: flex;
+  justify-content: center;
 }
 
 .btn--danger-outline {
