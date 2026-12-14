@@ -15,6 +15,7 @@ export const fa = {
     repairs: "تعمیرات",
     tires: "لاستیک‌ها",
     reminders: "یادآوری‌ها",
+    expenses: "هزینه‌ها",
     settings: "تنظیمات",
     account: "حساب کاربری",
     accountGuest: "ورود | ثبت‌نام",
@@ -395,6 +396,9 @@ export const fa = {
     },
     reminders: {
       title: "یادآوری‌ها",
+    },
+    expenses: {
+      title: "هزینه‌ها",
     },
     settings: {
       title: "تنظیمات",

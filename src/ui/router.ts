@@ -28,6 +28,7 @@ export type RouteId =
   | "vehicle"
   | "tires"
   | "reminders"
+  | "expenses"
   | "settings"
   | "account";
 
@@ -51,6 +52,7 @@ export const routes: readonly RouteDef[] = [
   { id: "repairs", hash: "/repairs", icon: "wrench" },
   { id: "tires", hash: "/tires", icon: "tire" },
   { id: "reminders", hash: "/reminders", icon: "bell" },
+  { id: "expenses", hash: "/expenses", icon: "banknote" },
   { id: "settings", hash: "/settings", icon: "settings" },
   { id: "account", hash: "/account", icon: "circle-user-round" },
 ];

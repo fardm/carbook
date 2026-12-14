@@ -1,0 +1,84 @@
+import type { Dataset } from "./types";
+import type { Tire } from "./tire-types";
+
+export type ExpenseType = "service" | "repair" | "tire";
+
+export interface Expense {
+  id: string;
+  type: ExpenseType;
+  title: string;
+  date: string;
+  amount: number;
+  vehicleId: string | null;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDate(value: string | null | undefined): value is string {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) return false;
+  const time = Date.parse(value);
+  return !Number.isNaN(time);
+}
+
+export function extractExpenses(dataset: Dataset, vehicleId: string | null): Expense[] {
+  if (!vehicleId) return [];
+  const expenses: Expense[] = [];
+
+  for (const record of dataset.serviceHistory) {
+    if (record.vehicleId !== vehicleId) continue;
+    if (record.cost == null || !Number.isFinite(record.cost)) continue;
+    if (!isValidDate(record.date)) continue;
+    const item = dataset.maintenanceItems.find((entry) => entry.id === record.maintenanceItemId);
+    expenses.push({
+      id: `service:${record.id}`,
+      type: "service",
+      title: item?.name ?? "سرویس",
+      date: record.date,
+      amount: record.cost,
+      vehicleId: record.vehicleId,
+    });
+  }
+
+  for (const record of dataset.repairHistory) {
+    if (record.vehicleId !== vehicleId) continue;
+    if (record.cost == null || !Number.isFinite(record.cost)) continue;
+    if (!isValidDate(record.date)) continue;
+    const repair = dataset.repairs.find((entry) => entry.id === record.repairId);
+    expenses.push({
+      id: `repair:${record.id}`,
+      type: "repair",
+      title: repair?.name ?? "تعمیر",
+      date: record.date,
+      amount: record.cost,
+      vehicleId: record.vehicleId,
+    });
+  }
+
+  for (const tire of dataset.tires as Tire[]) {
+    if (tire.vehicleId !== vehicleId) continue;
+    if (tire.purchasePrice == null || !Number.isFinite(tire.purchasePrice)) continue;
+    if (!isValidDate(tire.installationDate)) continue;
+    const title = [tire.brand, tire.model].filter(Boolean).join(" ").trim() || "لاستیک";
+    expenses.push({
+      id: `tire:${tire.id}`,
+      type: "tire",
+      title,
+      date: tire.installationDate,
+      amount: tire.purchasePrice,
+      vehicleId: tire.vehicleId,
+    });
+  }
+
+  return expenses;
+}
+
+export function expenseTypeLabel(type: ExpenseType): string {
+  switch (type) {
+    case "service":
+      return "سرویس";
+    case "repair":
+      return "تعمیر";
+    case "tire":
+      return "لاستیک";
+  }
+}

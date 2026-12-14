@@ -4415,3 +4415,27 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
     max-width: 35vw;
   }
 }
+
+/* --- Expenses table --- */
+.expenses-table-wrap {
+  overflow-x: auto;
+}
+
+.expenses-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--md-typescale-body-medium);
+}
+
+.expenses-table th,
+.expenses-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.expenses-table th {
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}

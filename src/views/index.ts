@@ -1,6 +1,7 @@
 import type { RouteId } from "../ui/router";
 import { leaveAccountView, renderAccount } from "./account";
 import { renderReminders } from "./reminders";
+import { renderExpenses } from "./expenses";
 import { renderRepairs } from "./repairs";
 import { renderServices } from "./services";
 import { renderSettings } from "./settings";
@@ -16,6 +17,7 @@ const views: Record<RouteId, ViewRenderer> = {
   vehicle: renderVehicle,
   tires: renderTires,
   reminders: renderReminders,
+  expenses: renderExpenses,
   settings: renderSettings,
   account: renderAccount,
 };
