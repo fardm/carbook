@@ -15,6 +15,7 @@ export {
   replaceTires,
   deactivateTire,
   reactivateTire,
+  deleteTire,
   newTireErrors,
   tireHistory,
   vehicleTireHistory,

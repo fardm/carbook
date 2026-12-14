@@ -170,6 +170,7 @@ describe("new position field", () => {
       tire("t5", "spare", "inactive"),
     ]);
     const view = mount("t5");
+    view.querySelector<HTMLButtonElement>(".js-detail-menu-toggle")!.click();
     view.querySelector<HTMLButtonElement>(".js-reactivate-tire")!.click();
 
     const options = [
@@ -198,6 +199,7 @@ describe("new position field", () => {
   it("restores into an occupied position and retires the current tire", async () => {
     seed([tire("t1", "front_left", "inactive"), tire("t2", "front_right")]);
     const view = mount("t1");
+    view.querySelector<HTMLButtonElement>(".js-detail-menu-toggle")!.click();
     view.querySelector<HTMLButtonElement>(".js-reactivate-tire")!.click();
     const select = view.querySelector<HTMLSelectElement>("#tire-reactivate-position")!;
     select.value = "front_right";
@@ -448,6 +450,7 @@ describe("edit, delete and restore save", () => {
   it("writes the restore once when the button is clicked twice", async () => {
     seed([tire("t1", "spare", "inactive"), tire("t2", "front_right")]);
     const view = mount("t1");
+    view.querySelector<HTMLButtonElement>(".js-detail-menu-toggle")!.click();
     view.querySelector<HTMLButtonElement>(".js-reactivate-tire")!.click();
     view.querySelector<HTMLSelectElement>("#tire-reactivate-position")!.value = "front_left";
     const form = view.querySelector<HTMLFormElement>("#tire-reactivate-form")!;

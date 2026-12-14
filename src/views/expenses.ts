@@ -210,7 +210,7 @@ function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: stri
 }
 
 function typeFilterMenuHtml(disabled = false): string {
-  const labels: Record<TypeFilter, string> = { all: "همه", service: "سرویس", repair: "تعمیر", tire: "لاستیک", other: "سایر" };
+  const labels: Record<TypeFilter, string> = { all: "همه هزینه‌ها", service: "سرویس", repair: "تعمیر", tire: "لاستیک", other: "سایر" };
   const icons: Partial<Record<TypeFilter, string>> = { service: "shield-check", repair: "wrench", tire: "tire", other: "shapes" };
   return `
     <div class="sort-menu${state.typeMenuOpen ? " sort-menu--open" : ""}">

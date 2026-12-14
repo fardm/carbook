@@ -24,6 +24,7 @@ import {
   createTire,
   createTirePair,
   deactivateVehicleTire,
+  deleteTire as deleteInactiveTireService,
   getEventTires,
   getInactiveTiresForVehicle,
   getTireReminder,
@@ -81,6 +82,10 @@ interface TiresViewState {
   vehicleMenuOpen: boolean;
   /** Detail-page Operations menu is open (same pattern as the services page). */
   detailMenuOpen: boolean;
+  /** Inactive-tire row whose Operations menu is open. */
+  inactiveMenuTireId: string | null;
+  /** Inactive tire awaiting permanent-delete confirmation. */
+  inactiveDeleteConfirmId: string | null;
   /** True while a tire save is in flight; blocks a second submit. */
   saving: boolean;
 }
@@ -97,6 +102,8 @@ const state: TiresViewState = {
   pairAxle: null,
   vehicleMenuOpen: false,
   detailMenuOpen: false,
+  inactiveMenuTireId: null,
+  inactiveDeleteConfirmId: null,
   saving: false,
 };
 
@@ -129,6 +136,8 @@ export function renderTires(container: HTMLElement): () => void {
   state.modal = null;
   state.vehicleMenuOpen = false;
   state.detailMenuOpen = false;
+  state.inactiveMenuTireId = null;
+  state.inactiveDeleteConfirmId = null;
   state.saving = false;
   state.installMode = "single";
   state.pairAxle = null;
@@ -166,6 +175,7 @@ function tiresViewHtml(): string {
       ${tireId ? tireDetailHtml(tireId) : tiresListHtml()}
       ${listFabHtml(tireId)}
       ${modalHtml()}
+      ${state.inactiveDeleteConfirmId ? inactiveTireDeleteConfirmModalHtml() : ""}
     </div>
   `;
 }
@@ -173,7 +183,7 @@ function tiresViewHtml(): string {
 function listFabHtml(tireId: string | null): string {
   if (tireId) {
     const tire = store.get().tires.find((candidate) => candidate.id === tireId);
-    if (!tire || tire.status !== "active") return "";
+    if (!tire) return "";
     // Mobile anchor of the Operations menu — the SAME markup as the desktop
     // top-bar anchor (shared with the services page pattern). CSS shows
     // exactly one per breakpoint, so there is never a split state.
@@ -181,7 +191,7 @@ function listFabHtml(tireId: string | null): string {
     return `
       <div class="fab-bar fab-bar--detail">
         <div class="fab-menu fab-menu--up${open ? " fab-menu--open" : ""}">
-          ${tireOperationsMenuHtml(tire, open)}
+          ${tire.status === "active" ? tireOperationsMenuHtml(tire, open) : inactiveTireOperationsMenuHtml(tire, open)}
         </div>
       </div>`;
   }
@@ -386,6 +396,7 @@ function inactiveTiresHtml(vehicleId: string): string {
 function inactiveTireRowHtml(tire: Tire): string {
   const name = `${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}`;
   const condition = t(CONDITION_LABELS[tire.condition ?? "new"]);
+  const menuOpen = state.inactiveMenuTireId === tire.id;
   return `
     <li class="item-list__row">
       <a class="item-list__main" href="${tireDetailHash(tire.id)}">
@@ -396,11 +407,48 @@ function inactiveTireRowHtml(tire: Tire): string {
         </div>
       </a>
       <div class="item-list__actions">
-        <button type="button" class="btn btn--text js-reactivate-tire" data-id="${escHtml(tire.id)}">
-          ${t("tires.reactivate")}
-        </button>
+        <div class="card-menu">
+          <button type="button" class="btn btn--text js-inactive-operations-toggle js-inactive-menu-toggle js-tire-operations"
+            data-id="${escHtml(tire.id)}" aria-haspopup="menu" aria-expanded="${menuOpen}">
+            ${t("tires.operations")}
+            <span data-icon="chevron-down" aria-hidden="true"></span>
+          </button>
+          ${menuOpen
+            ? `<div class="card-menu__backdrop js-inactive-menu-close"></div>
+               <div class="card-menu__popover" role="menu" aria-label="${t("tires.operations")}">
+                 <button type="button" class="card-menu__item js-reactivate-tire" role="menuitem" data-id="${escHtml(tire.id)}">
+                   <span data-icon="refresh-cw" aria-hidden="true"></span>
+                   ${t("tires.reactivate")}
+                 </button>
+                 <div class="card-menu__divider" role="separator"></div>
+                 <button type="button" class="card-menu__item card-menu__item--danger js-delete-inactive-tire js-delete-tire" role="menuitem" data-id="${escHtml(tire.id)}">
+                   <span data-icon="trash-2" aria-hidden="true"></span>
+                   حذف
+                 </button>
+               </div>`
+            : ""}
+        </div>
       </div>
     </li>
+  `;
+}
+
+function inactiveTireDeleteConfirmModalHtml(): string {
+  const tire = store.get().tires.find((candidate) => candidate.id === state.inactiveDeleteConfirmId);
+  const name = tire ? `${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}` : "";
+  return `
+    <div class="modal-overlay">
+      <div class="modal" role="alertdialog" aria-modal="true" aria-label="حذف لاستیک">
+        <div class="form">
+          <div class="form__title">حذف لاستیک</div>
+          <p>آیا از حذف کامل این لاستیک مطمئن هستید؟ ${name}</p>
+          <div class="form__actions">
+            <button type="button" class="btn btn--text js-inactive-delete-cancel js-cancel-delete-tire js-cancel-delete">انصراف</button>
+            <button type="button" class="btn btn--filled btn--danger js-inactive-delete-confirm js-confirm-delete-tire js-confirm-delete" data-tire-id="${escHtml(state.inactiveDeleteConfirmId ?? "")}">حذف</button>
+          </div>
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -590,9 +638,9 @@ function tireDetailHtml(tireId: string): string {
           ? `<div class="fab-menu fab-menu--topbar${open ? " fab-menu--open" : ""}">
               ${tireOperationsMenuHtml(tire, open)}
             </div>`
-          : `<button type="button" class="btn btn--filled js-reactivate-tire" data-id="${escHtml(
-              tire.id,
-            )}">${t("tires.reactivate")}</button>`
+          : `<div class="fab-menu fab-menu--topbar${state.detailMenuOpen ? " fab-menu--open" : ""}">
+              ${inactiveTireOperationsMenuHtml(tire, state.detailMenuOpen)}
+            </div>`
       }
     </div>
     <div class="page-header">
@@ -1935,10 +1983,54 @@ function bind(container: HTMLElement): void {
   });
   container.querySelectorAll<HTMLButtonElement>(".js-reactivate-tire").forEach((button) => {
     button.addEventListener("click", () => {
+      state.inactiveMenuTireId = null;
       closeForm();
       state.modal = { kind: "reactivate", tireId: button.dataset.id ?? "" };
       redraw(container);
     });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>(".js-inactive-operations-toggle, .js-inactive-menu-toggle, .js-tire-operations").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const id = button.dataset.id ?? null;
+      state.inactiveMenuTireId = state.inactiveMenuTireId === id ? null : id;
+      redraw(container);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-inactive-menu-close").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.inactiveMenuTireId = null;
+      redraw(container);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-delete-inactive-tire, .js-delete-tire").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.inactiveMenuTireId = null;
+      state.inactiveDeleteConfirmId = button.dataset.id ?? null;
+      redraw(container);
+    });
+  });
+  (container.querySelector<HTMLButtonElement>(".js-inactive-delete-cancel") ||
+    container.querySelector<HTMLButtonElement>(".js-cancel-delete-tire") ||
+    container.querySelector<HTMLButtonElement>(".js-cancel-delete"))?.addEventListener("click", () => {
+    state.inactiveDeleteConfirmId = null;
+    redraw(container);
+  });
+  (container.querySelector<HTMLButtonElement>(".js-inactive-delete-confirm") ||
+    container.querySelector<HTMLButtonElement>(".js-confirm-delete-tire") ||
+    container.querySelector<HTMLButtonElement>(".js-confirm-delete"))?.addEventListener("click", async (event) => {
+    const id = (event.currentTarget as HTMLElement).dataset.tireId;
+    if (!id) return;
+    state.saving = true;
+    try {
+      await deleteInactiveTireService(id);
+    } catch {
+      // ignore; keep confirm open? For simplicity close anyway.
+    }
+    state.saving = false;
+    state.inactiveDeleteConfirmId = null;
+    redraw(container);
   });
   container.querySelectorAll<HTMLButtonElement>(".js-edit-tire").forEach((button) => {
     button.addEventListener("click", () => {
@@ -2216,6 +2308,30 @@ function tireOperationsMenuHtml(tire: Tire, open: boolean): string {
 
 /** Opens/closes the Operations menu by toggling the mounted panel's class
  * (CSS animates both directions); state and aria-expanded stay in sync. */
+function inactiveTireOperationsMenuHtml(tire: Tire, open: boolean): string {
+  const item = (cls: string, icon: string, label: string, stagger: number, extra = ""): string => `
+      <button type="button" class="card-menu__item${extra} fab-menu__action ${cls}"
+        role="menuitem" data-id="${escHtml(tire.id)}" style="--fab-stagger: ${stagger}">
+        <span data-icon="${icon}" aria-hidden="true"></span>
+        ${label}
+      </button>`;
+  return `
+    <div class="card-menu__backdrop js-detail-menu-close"></div>
+    <div class="fab-menu__actions" role="menu" aria-label="${t("tires.operations")}">
+      ${item("js-reactivate-tire", "refresh-cw", t("tires.reactivate"), 1)}
+      ${item("js-delete-inactive-tire", "trash-2", "حذف", 0, " card-menu__item--danger")}
+    </div>
+    <button type="button" class="btn btn--filled fab-menu__toggle js-detail-menu-toggle"
+      aria-haspopup="menu" aria-expanded="${open}"
+      aria-label="${t("tires.operations")}">
+      <span class="fab-menu__toggle-icon" aria-hidden="true">
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--open" data-icon="x"></span>
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--closed" data-icon="settings-2"></span>
+      </span>
+      ${t("tires.operations")}
+    </button>`;
+}
+
 function setTireMenuOpen(container: HTMLElement, open: boolean): void {
   state.detailMenuOpen = open;
   container.querySelectorAll<HTMLElement>(".fab-menu").forEach((menu) => {

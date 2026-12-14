@@ -24,6 +24,7 @@ import {
   installTire,
   installTirePair,
   deactivateTire,
+  deleteTire as deleteTireDomain,
   moveTire,
   reactivateTire,
   replaceTires,
@@ -221,6 +222,15 @@ export async function reactivateVehicleTire(params: {
     "فعال‌سازی مجدد لاستیک انجام نشد",
   );
 }
+
+/** Permanently removes a tire (and its now-empty history) from the dataset. */
+export async function deleteTire(tireIdOrParams: string | { tireId: string }): Promise<void> {
+  const tireId = typeof tireIdOrParams === "string" ? tireIdOrParams : tireIdOrParams.tireId;
+  return commitTireWrite((draft) => deleteTireDomain(draft, tireId), "حذف لاستیک انجام نشد");
+}
+
+/** Alias kept for callers that address inactive tires specifically. */
+export const deleteInactiveTire = deleteTire;
 
 /** Tires of the vehicle that are out of the use cycle. */
 export function getInactiveTiresForVehicle(vehicleId: string): Tire[] {

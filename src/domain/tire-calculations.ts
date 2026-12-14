@@ -989,6 +989,42 @@ export function reactivateTire(
   return { event };
 }
 
+/**
+ * Permanently removes one tire and everything that belongs only to it.
+ *
+ * Its tire-event items are dropped, the shared events that become empty are
+ * dropped too (events that still carry other tires stay intact), and any
+ * reminder linked to the tire is removed. Facts of other tires are untouched.
+ */
+export function deleteTire(
+  draft: Dataset,
+  arg: string | { tireId: string },
+): void {
+  const tireId = typeof arg === "string" ? arg : arg.tireId;
+  const tire = draft.tires.find((candidate) => candidate.id === tireId);
+  if (!tire) throw new Error("لاستیک یافت نشد");
+
+  // Drop reminders linked to this tire.
+  draft.reminders = draft.reminders.filter((reminder) => reminder.tireId !== tireId);
+
+  // Drop this tire's items and remember which events they belonged to.
+  const touchedEvents = new Set(
+    draft.tireEventItems
+      .filter((item) => item.tireId === tireId)
+      .map((item) => item.tireEventId),
+  );
+  draft.tireEventItems = draft.tireEventItems.filter((item) => item.tireId !== tireId);
+
+  // An event with no remaining items is meaningless; drop it. Events that
+  // still carry other tires stay on record.
+  draft.tireEvents = draft.tireEvents.filter((event) => {
+    if (!touchedEvents.has(event.id)) return true;
+    return draft.tireEventItems.some((item) => item.tireEventId === event.id);
+  });
+
+  draft.tires = draft.tires.filter((candidate) => candidate.id !== tireId);
+}
+
 /** Disables and detaches reminders linked to tires that left the cycle. */
 function releaseTireReminders(draft: Dataset, tires: Tire[]): void {
   const ids = new Set(tires.map((tire) => tire.id));
