@@ -4445,3 +4445,14 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   font-weight: 700;
   border-top: 2px solid var(--md-sys-color-outline-variant);
 }
+
+/* --- Expenses title link --- */
+.expenses-title-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--md-sys-color-primary);
+  cursor: pointer;
+  text-decoration: underline;
+}

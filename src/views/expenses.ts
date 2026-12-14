@@ -10,6 +10,7 @@ import { bindDateFields, dateFieldHtml } from "../ui/date-field";
 import { extractExpenses, expenseTypeLabel, type Expense } from "../domain/expenses";
 import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
 import { matchesTitle } from "../ui/text-search";
+import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/router";
 
 type TypeFilter = "all" | "service" | "repair" | "tire";
 type SortMode = "newest" | "oldest" | "amountDesc" | "amountAsc";
@@ -302,7 +303,7 @@ function tableHtml(items: Expense[]): string {
     .map(
       (e) => `
       <tr>
-        <td>${escHtml(e.title)}</td>
+        <td><button type="button" class="expenses-title-link js-expense-open" data-type="${e.type}" data-target-id="${escHtml(e.targetId)}">${escHtml(e.title)}</button></td>
         <td>${expenseTypeLabel(e.type)}</td>
         <td>${escHtml(formatDate(e.date))}</td>
         <td>${faNum(e.amount)} ${escHtml(currency)}</td>
@@ -474,6 +475,17 @@ function bind(container: HTMLElement): void {
     const next = container.querySelector<HTMLInputElement>(".js-search-input");
     next?.focus();
     if (cursor != null) next?.setSelectionRange(cursor, cursor);
+  });
+
+  container.querySelectorAll<HTMLButtonElement>(".js-expense-open").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const type = btn.dataset.type;
+      const id = btn.dataset.targetId;
+      if (!id) return;
+      if (type === "service") window.location.hash = maintenanceDetailHash(id);
+      else if (type === "repair") window.location.hash = repairDetailHash(id);
+      else if (type === "tire") window.location.hash = tireDetailHash(id);
+    });
   });
 }
 

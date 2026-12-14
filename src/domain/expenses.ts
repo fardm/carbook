@@ -10,6 +10,7 @@ export interface Expense {
   date: string;
   amount: number;
   vehicleId: string | null;
+  targetId: string;
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,6 +37,7 @@ export function extractExpenses(dataset: Dataset, vehicleId: string | null): Exp
       date: record.date,
       amount: record.cost,
       vehicleId: record.vehicleId,
+      targetId: record.maintenanceItemId,
     });
   }
 
@@ -51,6 +53,7 @@ export function extractExpenses(dataset: Dataset, vehicleId: string | null): Exp
       date: record.date,
       amount: record.cost,
       vehicleId: record.vehicleId,
+      targetId: record.repairId,
     });
   }
 
@@ -66,6 +69,7 @@ export function extractExpenses(dataset: Dataset, vehicleId: string | null): Exp
       date: tire.installationDate,
       amount: tire.purchasePrice,
       vehicleId: tire.vehicleId,
+      targetId: tire.id,
     });
   }
 
