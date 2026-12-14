@@ -16,12 +16,10 @@ import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/r
 
 type TypeFilter = "all" | "service" | "repair" | "tire" | "other";
 type RangeMode = "all" | "1m" | "3m" | "1y" | "custom";
-type SortColumn = "title" | "date" | "amount";
+type SortColumn = "title" | "type" | "date" | "amount";
 type SortDirection = "asc" | "desc";
-type TypePriority = "service" | "repair" | "tire" | "other";
 type SortState =
   | { kind: "column"; column: SortColumn; direction: SortDirection }
-  | { kind: "typePriority"; type: TypePriority }
   | null;
 
 interface ExpensesViewState {
@@ -43,7 +41,7 @@ interface ExpensesViewState {
 
 const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire", "other"];
 const RANGE_MODES: readonly RangeMode[] = ["all", "1m", "3m", "1y", "custom"];
-const SORT_COLUMNS: readonly SortColumn[] = ["title", "date", "amount"];
+const SORT_COLUMNS: readonly SortColumn[] = ["title", "type", "date", "amount"];
 
 const TYPE_KEY = "carbook:expenses:typeFilter";
 const OTHER_EXPENSE_KEYS = ["expenses", "otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const;
@@ -99,13 +97,6 @@ function safeStorageSet(key: string, value: string): void {
 function readSortState(): SortState {
   const raw = safeStorageGet(SORT_STATE_KEY);
   if (!raw) return null;
-  if (raw.startsWith("type:")) {
-    const type = raw.slice(5) as TypePriority;
-    if (type === "service" || type === "repair" || type === "tire" || type === "other") {
-      return { kind: "typePriority", type };
-    }
-    return null;
-  }
   const parts = raw.split(":");
   if (parts.length !== 3 || parts[0] !== "col") return null;
   const column = parts[1] as SortColumn;
@@ -118,10 +109,6 @@ function readSortState(): SortState {
 function writeSortState(value: SortState): void {
   if (!value) {
     safeStorageSet(SORT_STATE_KEY, "");
-    return;
-  }
-  if (value.kind === "typePriority") {
-    safeStorageSet(SORT_STATE_KEY, `type:${value.type}`);
     return;
   }
   safeStorageSet(SORT_STATE_KEY, `col:${value.column}:${value.direction}`);
@@ -318,19 +305,12 @@ function sortExpenses(items: Expense[]): Expense[] {
   if (!sort) {
     return arr.sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
   }
-  if (sort.kind === "typePriority") {
-    const chosen = sort.type;
-    return arr.sort((a, b) => {
-      const aChosen = a.type === chosen ? 0 : 1;
-      const bChosen = b.type === chosen ? 0 : 1;
-      if (aChosen !== bChosen) return aChosen - bChosen;
-      return b.date > a.date ? 1 : b.date < a.date ? -1 : 0;
-    });
-  }
   const dir = sort.direction === "asc" ? 1 : -1;
   switch (sort.column) {
     case "title":
       return arr.sort((a, b) => dir * a.title.localeCompare(b.title, "fa"));
+    case "type":
+      return arr.sort((a, b) => dir * expenseTypeLabel(a.type).localeCompare(expenseTypeLabel(b.type), "fa"));
     case "date":
       return arr.sort((a, b) => dir * (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
     case "amount":
@@ -359,10 +339,7 @@ function tableHtml(items: Expense[]): string {
     const icon = active ? `<span class="expenses-sort-icon ${dirClass}" data-icon="chevron-down" aria-hidden="true"></span>` : "";
     return `<th><button type="button" class="expenses-sort-header js-sort-header" data-column="${column}">${label}${icon}</button></th>`;
   };
-  const typeIcons: Partial<Record<TypePriority, string>> = { service: "shield-check", repair: "wrench", tire: "tire", other: "shapes" };
-  const typeHeaderActive = sort?.kind === "typePriority";
-  const typeHeaderIcon = typeHeaderActive ? `<span class="expenses-type-filter-icon" data-icon="${typeIcons[(sort as { type: TypePriority }).type]}" aria-hidden="true"></span>` : "";
-  const typeHeader = `<th><button type="button" class="expenses-sort-header js-type-sort-header ${typeHeaderActive ? "expenses-type-filter--active" : ""}">نوع هزینه${typeHeaderActive ? ` (${typeHeaderIcon})` : ""}</button></th>`;
+  const typeHeader = headerCell("type", "نوع هزینه");
   return `
     <div class="expenses-table-wrap">
       <table class="expenses-table">
@@ -601,21 +578,6 @@ function bind(container: HTMLElement): void {
     });
   });
 
-  container.querySelector<HTMLButtonElement>(".js-type-sort-header")?.addEventListener("click", () => {
-    const current = state.sortState;
-    let next: SortState;
-    if (current?.kind === "typePriority") {
-      if (current.type === "service") next = { kind: "typePriority", type: "repair" };
-      else if (current.type === "repair") next = { kind: "typePriority", type: "tire" };
-      else if (current.type === "tire") next = { kind: "typePriority", type: "other" };
-      else next = null;
-    } else {
-      next = { kind: "typePriority", type: "service" };
-    }
-    state.sortState = next;
-    writeSortState(next);
-    rerender();
-  });
 
   // add expense
   container.querySelectorAll(".js-add-expense").forEach((btn) => {
