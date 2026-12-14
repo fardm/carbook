@@ -3390,10 +3390,13 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 
 .account-delete {
   color: var(--md-sys-color-error);
+  padding: 0;
+  background: transparent;
 }
 
 .account-delete:hover {
-  background-color: color-mix(in srgb, var(--md-sys-color-error) 10%, transparent);
+  background-color: transparent;
+  filter: brightness(1.2);
 }
 
 .account-footer {

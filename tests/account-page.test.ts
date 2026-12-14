@@ -164,7 +164,7 @@ describe("account page", () => {
     expect(html).toContain(EMAIL); // signup/login email
     expect(html).toContain("رضا"); // stored display name
     expect(container.querySelector(".js-edit-name")).not.toBeNull();
-    expect(container.textContent).toContain("تنظیم شده");
+    expect(container.textContent).toContain("******");
     expect(container.querySelector(".js-delete-start")?.textContent).toContain(
       "حذف حساب کاربری",
     );

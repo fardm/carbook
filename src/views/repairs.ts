@@ -391,7 +391,6 @@ function repairDetailPageHtml(repairId: string): string {
     return `<a class="btn btn--text detail-back" href="#/repairs">بازگشت</a><section class="card"><p class="empty-note">تعمیر یافت نشد.</p></section>`;
   }
   const records = dataset.repairHistory.filter((r) => r.repairId === repairId).sort((a, b) => (b.date > a.date ? 1 : -1));
-  const last = records[0] ?? null;
   const open = state.detailMenuOpen;
   const backLink = `<a class="btn btn--text detail-back" href="${back}"><span data-icon="arrow-right" aria-hidden="true"></span><span>بازگشت به تعمیرات</span></a>`;
   return `
@@ -409,25 +408,14 @@ function repairDetailPageHtml(repairId: string): string {
               <span class="service-info__icon" data-icon="${resolveRepairIcon(repair)}"></span>
               <div class="service-info__main">
                 <div class="service-info__name">${escHtml(repair.name)}</div>
-                ${last ? `<div class="service-info__lifetime">آخرین تعمیر: ${escHtml(formatDate(last.date))} — ${faNum(last.odometer ?? 0)} کیلومتر</div>` : ""}
               </div>
             </div>
           </div>
         </section>
-        ${last ? lastRepairHtml(last) : ""}
-        <section class="card">
-          <h2 class="card__title">سوابق تعمیر</h2>
-          ${records.length === 0 ? `<p class="empty-note">سابقه‌ای ثبت نشده است.</p>` : records.map((r) => recordRowHtml(r)).join("")}
-        </section>
+        ${records.length === 0 ? `<p class="empty-note">سابقه‌ای ثبت نشده است.</p>` : `<div class="repair-records">${records.map((r) => recordRowHtml(r)).join("")}</div>`}
       </div>
     </section>
   `;
-}
-
-function lastRepairHtml(record: RepairRecord): string {
-  const parts = [record.cost != null ? `هزینه: ${faNum(record.cost)} ${currencyLabel(store.get().settings.currency)}` : null, record.notes ? `توضیحات: ${escHtml(record.notes)}` : null].filter(Boolean);
-  if (parts.length === 0) return "";
-  return `<section class="card"><h2 class="card__title">آخرین تعمیر</h2><ul class="item-list">${parts.map((p) => `<li class="item-list__row">${p}</li>`).join("")}</ul></section>`;
 }
 
 function recordRowHtml(record: RepairRecord): string {
@@ -442,8 +430,8 @@ function recordRowHtml(record: RepairRecord): string {
           <span>${record.notes ? escHtml(record.notes) : "—"}</span>
         </div>
         <div class="item-list__actions">
-          <button type="button" class="btn btn--text js-edit-repair-record" data-record-id="${escHtml(record.id)}">ویرایش</button>
-          <button type="button" class="btn btn--text js-delete-repair-record" data-record-id="${escHtml(record.id)}">حذف</button>
+          <button type="button" class="btn btn--text js-edit-repair-record" data-record-id="${escHtml(record.id)}" aria-label="ویرایش"><span data-icon="pencil" aria-hidden="true"></span></button>
+          <button type="button" class="btn btn--text js-delete-repair-record" data-record-id="${escHtml(record.id)}" aria-label="حذف"><span data-icon="trash-2" aria-hidden="true"></span></button>
         </div>
       </div>
     </div>

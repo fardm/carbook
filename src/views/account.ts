@@ -206,9 +206,7 @@ function accountViewHtml(): string {
         <div class="account-row">
           <div class="account-row__main">
             <span class="account-row__label">${t("account.passwordLabel")}</span>
-            <span class="account-row__value">${
-              user.hasPassword ? t("account.passwordSet") : t("account.passwordNotSet")
-            }</span>
+            <span class="account-row__value">******</span>
           </div>
           <button type="button" class="icon-btn js-open-password"
             aria-label="${t("account.editPassword")}">
@@ -586,7 +584,7 @@ async function submitName(
   const client = getSupabase();
   const user = auth.getUser();
   if (!client || !user) {
-    state.nameErrorKey = "account.nameSaveFailed";
+    showToast(t("account.nameSaveFailed"));
     redraw(container);
     return;
   }
@@ -604,7 +602,7 @@ async function submitName(
   } catch {
     state.busy = false;
     // Keep the editor open with the typed value so the user can retry.
-    state.nameErrorKey = "account.nameSaveFailed";
+    showToast(t("account.nameSaveFailed"));
     redraw(container);
   }
 }
