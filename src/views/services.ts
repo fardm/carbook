@@ -31,6 +31,8 @@ import { alignFabBar } from "../ui/fab";
 import { faNum, formatDate, toLatinDigits } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
 import { applyIcons, CUSTOM_ICON_CHOICES, STATUS_ICONS } from "../ui/icons";
+import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
+import { matchesTitle } from "../ui/text-search";
 import {
   dueDateText,
   formatLifespanDuration,
@@ -83,6 +85,18 @@ export type SortMode =
   | "serviceDateNewest"
   | "serviceDateOldest";
 
+const SERVICE_SORT_MODES = [
+  "healthBest",
+  "healthWorst",
+  "dueDateNearest",
+  "dueDateFarthest",
+  "remainingKmLeast",
+  "remainingKmMost",
+  "serviceDateNewest",
+  "serviceDateOldest",
+] as const;
+const SERVICE_SORT_KEY = "carbook:sort:services";
+
 interface ServicesViewState {
   /** Vehicle selected on the list page (default/param fallbacks apply). */
   selectedVehicleId: string | null;
@@ -118,6 +132,8 @@ interface ServicesViewState {
   historyOpen: boolean;
   /** Current sort order for the active-services list. */
   sortMode: SortMode;
+  /** Minimal title search query for the services list. */
+  searchQuery: string;
   /** Sort dropdown popover is open on the list page. */
   sortMenuOpen: boolean;
   /** Vehicle picker popover is open on the list page. */
@@ -143,7 +159,8 @@ const state: ServicesViewState = {
   reminderExistsReminderId: null,
   deleteArmedId: null,
   historyOpen: false,
-  sortMode: "healthBest",
+  sortMode: readSortPreference(SERVICE_SORT_KEY, SERVICE_SORT_MODES, "healthBest") as SortMode,
+  searchQuery: "",
   sortMenuOpen: false,
   vehicleMenuOpen: false,
   detailMenuOpen: false,
@@ -334,6 +351,9 @@ function servicesListHtml(): string {
   const items = dataset.maintenanceItems.filter((item) => item.vehicleId === vehicleId);
   const active = items.filter((item) => item.active);
   const inactive = items.filter((item) => !item.active);
+  const query = state.searchQuery ?? "";
+  const filteredActive = query ? active.filter((item) => matchesTitle(item.name, query)) : active;
+  const filteredInactive = query ? inactive.filter((item) => matchesTitle(item.name, query)) : inactive;
 
   const toolbar = servicesToolbarHtml(dataset, vehicleId);
   const body =
@@ -341,11 +361,13 @@ function servicesListHtml(): string {
       ? servicesNoVehicleHtml()
       : active.length === 0 && inactive.length === 0
         ? servicesEmptyHtml()
-        : `
+        : query && filteredActive.length === 0 && filteredInactive.length === 0
+          ? `<p class="empty-note">موردی یافت نشد.</p>`
+          : `
         <div class="services-grid">
-          ${sortedActive(active, dataset).map((item) => serviceCardHtml(item, dataset)).join("")}
+          ${sortedActive(filteredActive, dataset).map((item) => serviceCardHtml(item, dataset)).join("")}
         </div>
-        ${inactive.length > 0 ? inactiveItemsSectionHtml(inactive) : ""}
+        ${filteredInactive.length > 0 ? inactiveItemsSectionHtml(filteredInactive) : ""}
       `;
 
   return `
@@ -367,7 +389,13 @@ function servicesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
       <span data-icon="plus"></span>
       ${t("services.addServiceNew")}
     </button>`;
-  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}</div>${addButton}</div>`;
+  const searchField = `
+    <div class="list-search list-search--compact">
+      <span class="list-search__icon" data-icon="search" aria-hidden="true"></span>
+      <input class="list-search__input js-search-input" type="search"
+        placeholder="جستجو..." value="${escHtml(state.searchQuery)}" />
+    </div>`;
+  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchField}</div>${addButton}</div>`;
 }
 
 /** Vehicle picker button + popover for the toolbar — mirrors sortMenuHtml(). */
@@ -1722,10 +1750,24 @@ function bindListEvents(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>(".js-sort-option").forEach((button) => {
     button.addEventListener("click", () => {
       const mode = button.dataset.sort as SortMode | undefined;
-      if (mode) state.sortMode = mode;
+      if (mode) {
+        state.sortMode = mode;
+        writeSortPreference(SERVICE_SORT_KEY, mode);
+      }
       state.sortMenuOpen = false;
       redraw(container);
     });
+  });
+
+  const searchInput = container.querySelector<HTMLInputElement>(".js-search-input");
+  searchInput?.addEventListener("input", (event) => {
+    const value = (event.target as HTMLInputElement).value;
+    state.searchQuery = value;
+    const cursor = searchInput.selectionStart;
+    redraw(container);
+    const next = container.querySelector<HTMLInputElement>(".js-search-input");
+    next?.focus();
+    if (cursor != null) next?.setSelectionRange(cursor, cursor);
   });
 }
 

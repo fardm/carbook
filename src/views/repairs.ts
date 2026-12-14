@@ -13,6 +13,8 @@ import { alignFabBar } from "../ui/fab";
 import { faNum, formatDate } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
 import { applyIcons } from "../ui/icons";
+import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
+import { matchesTitle } from "../ui/text-search";
 import { repairDetailHash, repairIdFromHash } from "../ui/router";
 
 type SortMode =
@@ -24,6 +26,18 @@ type SortMode =
   | "remainingKmMost"
   | "serviceDateNewest"
   | "serviceDateOldest";
+
+const REPAIR_SORT_MODES = [
+  "healthBest",
+  "healthWorst",
+  "dueDateNearest",
+  "dueDateFarthest",
+  "remainingKmLeast",
+  "remainingKmMost",
+  "serviceDateNewest",
+  "serviceDateOldest",
+] as const;
+const REPAIR_SORT_KEY = "carbook:sort:repairs";
 
 interface RepairsViewState {
   selectedVehicleId: string | null;
@@ -38,6 +52,7 @@ interface RepairsViewState {
   deleteConfirmId: string | null;
   vehicleMenuOpen: boolean;
   sortMode: SortMode;
+  searchQuery: string;
   sortMenuOpen: boolean;
   detailMenuOpen: boolean;
 }
@@ -54,7 +69,8 @@ const state: RepairsViewState = {
   recordDeleteConfirm: null,
   deleteConfirmId: null,
   vehicleMenuOpen: false,
-  sortMode: "serviceDateNewest",
+  sortMode: readSortPreference(REPAIR_SORT_KEY, REPAIR_SORT_MODES, "serviceDateNewest") as SortMode,
+  searchQuery: "",
   sortMenuOpen: false,
   detailMenuOpen: false,
 };
@@ -131,14 +147,18 @@ function repairsListHtml(): string {
   const dataset = store.get();
   const vehicleId = resolveSelectedVehicleId(dataset);
   const repairs = dataset.repairs.filter((r) => r.vehicleId === vehicleId);
-  const sorted = sortedRepairs(repairs, dataset);
+  const query = state.searchQuery ?? "";
+  const filtered = query ? repairs.filter((r) => matchesTitle(r.name, query)) : repairs;
+  const sorted = sortedRepairs(filtered, dataset);
   const toolbar = repairsToolbarHtml(dataset, vehicleId);
   const body =
     dataset.vehicles.length === 0
       ? noVehicleHtml()
-      : sorted.length === 0
+      : repairs.length === 0
         ? emptyHtml()
-        : `<div class="services-grid">${sorted.map((r) => repairCardHtml(r)).join("")}</div>`;
+        : sorted.length === 0
+          ? `<p class="empty-note">موردی یافت نشد.</p>`
+          : `<div class="services-grid">${sorted.map((r) => repairCardHtml(r)).join("")}</div>`;
   return `
     <div class="page-header"><h1 class="view-title">${t("view.repairs.title")}</h1></div>
     <div class="services-toolbar-row">${toolbar}</div>
@@ -149,7 +169,13 @@ function repairsListHtml(): string {
 function repairsToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
   const noVehicles = dataset.vehicles.length === 0;
   const addButton = `<button type="button" class="btn btn--filled js-add-repair services-toolbar__add" ${noVehicles ? "disabled" : ""}><span data-icon="plus"></span> ثبت تعمیر جدید</button>`;
-  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}</div>${addButton}</div>`;
+  const searchField = `
+    <div class="list-search list-search--compact">
+      <span class="list-search__icon" data-icon="search" aria-hidden="true"></span>
+      <input class="list-search__input js-search-input" type="search"
+        placeholder="جستجو..." value="${escHtml(state.searchQuery)}" />
+    </div>`;
+  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchField}</div>${addButton}</div>`;
 }
 
 function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
@@ -636,10 +662,23 @@ function bind(container: HTMLElement): void {
   });
   container.querySelectorAll<HTMLButtonElement>(".js-sort-option").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.sortMode = (btn.dataset.sort as SortMode) ?? state.sortMode;
+      const mode = (btn.dataset.sort as SortMode) ?? state.sortMode;
+      state.sortMode = mode;
+      writeSortPreference(REPAIR_SORT_KEY, mode);
       state.sortMenuOpen = false;
       rerender();
     });
+  });
+
+  const searchInput = container.querySelector<HTMLInputElement>(".js-search-input");
+  searchInput?.addEventListener("input", (event) => {
+    const value = (event.target as HTMLInputElement).value;
+    state.searchQuery = value;
+    const cursor = searchInput.selectionStart;
+    rerender();
+    const next = container.querySelector<HTMLInputElement>(".js-search-input");
+    next?.focus();
+    if (cursor != null) next?.setSelectionRange(cursor, cursor);
   });
 
   // detail operations menu

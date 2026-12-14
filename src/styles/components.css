@@ -4367,3 +4367,51 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 .repair-record-row__date {
   font-weight: 600;
 }
+
+/* --- Minimal list search field --- */
+.list-search {
+  position: relative;
+  margin: 0 0 var(--md-space-2);
+}
+
+.list-search__icon {
+  position: absolute;
+  inset-inline-start: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--md-sys-color-on-surface-variant);
+  pointer-events: none;
+}
+
+.list-search__icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.list-search__input {
+  width: 100%;
+  padding-inline-start: 34px;
+  padding-block: 6px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-full);
+  background: var(--md-sys-color-surface);
+  font: inherit;
+  font-size: var(--md-typescale-body-medium);
+}
+
+/* --- Compact list search inside toolbar --- */
+.list-search--compact {
+  width: 160px;
+  max-width: 40vw;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 640px) {
+  .list-search--compact {
+    width: 120px;
+    max-width: 35vw;
+  }
+}
