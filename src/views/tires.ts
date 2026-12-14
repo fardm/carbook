@@ -67,12 +67,10 @@ interface TiresViewState {
   vehicleId: string | null;
   modal: TireModal;
   formValues: Record<string, string>;
-  error: string;
   rotatePattern: RotationPattern;
   replaceSelection: string[];
   /** Replace form mode for two tires of one axle: separate or paired. */
   replacePairMode: boolean;
-  reminderNotice: string;
   /** Install form mode: one tire or two identical tires of one axle. */
   installMode: "single" | "pair";
   /** Axle chosen by hand in paired mode; null follows the clicked wheel. */
@@ -89,11 +87,9 @@ const state: TiresViewState = {
   vehicleId: null,
   modal: null,
   formValues: {},
-  error: "",
   rotatePattern: "front_to_rear",
   replaceSelection: [],
   replacePairMode: false,
-  reminderNotice: "",
   installMode: "single",
   pairAxle: null,
   vehicleMenuOpen: false,
@@ -128,8 +124,6 @@ let activeViewToken = 0;
 export function renderTires(container: HTMLElement): () => void {
   activeViewToken += 1;
   state.modal = null;
-  state.error = "";
-  state.reminderNotice = "";
   state.vehicleMenuOpen = false;
   state.detailMenuOpen = false;
   state.saving = false;
@@ -146,6 +140,28 @@ export function renderTires(container: HTMLElement): () => void {
   };
   draw();
   return store.subscribe(draw);
+}
+
+/** One small toast in the bottom corner for every tire operation result.
+ *
+ * The old notices were rendered inside the page header, so they only showed
+ * after the save finished AND a full redraw ran — and could sit off-screen
+ * on a scrolled page. A toast is added straight to the document the moment
+ * the real result arrives, so nothing waits on a render, and only one is
+ * visible at a time. */
+let toastTimer: number | null = null;
+function showTireToast(message: string, kind: "success" | "error" = "success"): void {
+  document.querySelectorAll(".tire-toast").forEach((node) => node.remove());
+  if (toastTimer != null) window.clearTimeout(toastTimer);
+  const toast = document.createElement("div");
+  toast.className = `tire-toast${kind === "error" ? " tire-toast--error" : ""}`;
+  toast.setAttribute("role", kind === "error" ? "alert" : "status");
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  toastTimer = window.setTimeout(() => {
+    toast.remove();
+    toastTimer = null;
+  }, 3200);
 }
 
 function redraw(container: HTMLElement): void {
@@ -240,12 +256,6 @@ function tiresListHtml(): string {
     <div class="page-header">
       <h1 class="view-title">${t("tires.title")}</h1>
     </div>
-
-    ${
-      state.reminderNotice
-        ? `<div class="box box--success" role="status">${escHtml(state.reminderNotice)}</div>`
-        : ""
-    }
 
     <div class="services-toolbar-row">
       <div class="services-toolbar tire-toolbar">
@@ -538,19 +548,19 @@ function tireHistorySummary(event: TireEvent): string {
 }
 
 /**
- * One compact history row: event chip, date and odometer, plus a short
- * description. Rows are split by a divider, never by a card.
+ * One compact history row: date and odometer first, then the operation title,
+ * then a short description. Rows are split by a divider, never by a card.
  */
 function eventCardHtml(event: TireEvent): string {
   const summary = tireHistorySummary(event);
   return `
     <li class="tire-history__event">
-      <div class="tire-history__head">
+      <div class="tire-muted tire-history__meta">
+        ${formatDate(event.eventDate)} · ${faNum(event.odometerAtEvent)} ${t("tires.kmUnit")}
+      </div>
+      <div class="tire-history__title">
         <span class="tire-event-chip tire-event-chip--${event.eventType}">
           ${t(EVENT_LABELS[event.eventType])}
-        </span>
-        <span class="tire-muted tire-history__meta">
-          ${formatDate(event.eventDate)} · ${faNum(event.odometerAtEvent)} ${t("tires.kmUnit")}
         </span>
       </div>
       ${summary ? `<p class="tire-history__summary">${summary}</p>` : ""}
@@ -606,12 +616,6 @@ function tireDetailHtml(tireId: string): string {
     <div class="page-header">
       <h1 class="view-title">${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}</h1>
     </div>
-
-    ${
-      state.reminderNotice
-        ? `<div class="box box--success" role="status">${escHtml(state.reminderNotice)}</div>`
-        : ""
-    }
 
     <section class="card">
       <div class="tire-health-card__head">
@@ -744,14 +748,6 @@ function modalHtml(): string {
                   ? reactivateModalHtml(state.modal.tireId)
                   : deactivateModalHtml(state.modal.tireId);
   return `<div class="modal-overlay">${content}</div>`;
-}
-
-function errorHtml(): string {
-  return state.error
-    ? `<div class="box box--danger" role="alert"><span data-icon="triangle-alert"></span><span>${escHtml(
-        state.error,
-      )}</span></div>`
-    : "";
 }
 
 function formValue(name: string, fallback = ""): string {
@@ -898,7 +894,6 @@ function installModalHtml(): string {
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.installTitle")}">
       <form id="tire-install-form" class="form" novalidate>
         <div class="form__title">${t("tires.installTitle")}</div>
-        ${errorHtml()}
         ${installModeHtml(pairMode, axle != null)}
         <div class="form__grid">
           ${pairMode && axle != null ? pairAxleFieldHtml(axle) : ""}
@@ -1044,7 +1039,6 @@ function rotateModalHtml(): string {
     <div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true" aria-label="${t("tires.rotateTitle")}">
       <form id="tire-rotate-form" class="form" novalidate>
         <div class="form__title">${t("tires.rotateTitle")}</div>
-        ${errorHtml()}
         <div class="field">
           <span class="field__label">${t("tires.rotate")}</span>
           <div class="tire-patterns">
@@ -1267,7 +1261,6 @@ function replaceModalHtml(): string {
       <form id="tire-replace-form" class="form" novalidate>
         <div class="form__title">${t("tires.replaceTitle")}</div>
         <p class="tire-muted">${t("tires.replaceHint")}</p>
-        ${errorHtml()}
         <div class="field">
           <span class="field__label">${t("tires.selectTires")}</span>
           <div class="tire-replace-list">
@@ -1434,7 +1427,6 @@ function editModalHtml(tireId: string): string {
       <form id="tire-edit-form" class="form" novalidate>
         <div class="form__title">${t("tires.editTitle")}</div>
         <p class="tire-muted">${t("tires.editHint")}</p>
-        ${errorHtml()}
         <div class="form__grid">
           <div class="field">
             <label class="field__label" for="tire-edit-brand">${t("tires.brand")}</label>
@@ -1561,7 +1553,6 @@ function moveModalHtml(tireId: string): string {
     <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.moveTitle")}">
       <form id="tire-move-form" class="form" novalidate>
         <div class="form__title">${t("tires.moveTitle")}</div>
-        ${errorHtml()}
         <div class="field">
           <label class="field__label" for="tire-move-target">${t("tires.newPosition")}</label>
           <select class="field__input" id="tire-move-target" name="toPosition">
@@ -1617,7 +1608,6 @@ function deactivateModalHtml(tireId: string): string {
       <form id="tire-deactivate-form" class="form" novalidate>
         <div class="form__title">${t("tires.deactivateTitle")}</div>
         <p class="tire-muted">${t("tires.deactivateHint")}</p>
-        ${errorHtml()}
         <div class="form__grid">
           <div class="field">
             <label class="field__label" for="tire-deactivate-date">${t("tires.eventDate")}</label>
@@ -1653,35 +1643,34 @@ function reactivateModalHtml(tireId: string): string {
   const tire = dataset.tires.find((candidate) => candidate.id === tireId);
   const vehicle = dataset.vehicles.find((v) => v.id === tire?.vehicleId);
   if (!tire) return "";
+  // Every position is offered, even when an active tire sits there: the
+  // restore then takes that tire out of the cycle (replacement logic), so
+  // one position never holds two active tires.
   const freePositions = ALL_TIRE_POSITIONS.filter((position) =>
     isFreePosition(dataset, tire.vehicleId, position),
   );
   const saved = formValue("position");
-  const chosenPosition = freePositions.includes(saved as TirePosition)
+  const chosenPosition = ALL_TIRE_POSITIONS.includes(saved as TirePosition)
     ? saved
     : freePositions.includes("spare")
       ? "spare"
-      : (freePositions[0] ?? "");
-  const noFreePosition = freePositions.length === 0;
+      : (freePositions[0] ?? "spare");
   return `
     <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.reactivateTitle")}">
       <form id="tire-reactivate-form" class="form" novalidate>
         <div class="form__title">${t("tires.reactivateTitle")}</div>
         <p class="tire-muted">${t("tires.reactivateHint")}</p>
-        ${errorHtml()}
         <div class="field">
           <label class="field__label" for="tire-reactivate-position">${t("tires.newPosition")}</label>
           <select class="field__input" id="tire-reactivate-position" name="position">
-            ${freePositions
-              .map(
-                (position) =>
-                  `<option value="${position}" ${
-                    chosenPosition === position ? "selected" : ""
-                  }>${getTirePositionDisplayName(position)}</option>`,
-              )
-              .join("")}
+            ${ALL_TIRE_POSITIONS.map(
+              (position) =>
+                `<option value="${position}" ${
+                  chosenPosition === position ? "selected" : ""
+                }>${getTirePositionDisplayName(position)}</option>`,
+            ).join("")}
           </select>
-          ${noFreePosition ? `<p class="field__hint">${t("tires.noFreePosition")}</p>` : ""}
+          <p class="field__hint">${t("tires.reactivateOccupiedHint")}</p>
         </div>
         <div class="form__grid">
           <div class="field">
@@ -1702,9 +1691,7 @@ function reactivateModalHtml(tireId: string): string {
         </div>
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--filled" ${
-            noFreePosition ? "disabled" : ""
-          }>${t("tires.doReactivate")}</button>
+          <button type="submit" class="btn btn--filled">${t("tires.doReactivate")}</button>
         </div>
       </form>
     </div>
@@ -1770,7 +1757,6 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>(".js-cancel-modal").forEach((button) => {
     button.addEventListener("click", () => {
       state.modal = null;
-      state.error = "";
       redraw(container);
     });
   });
@@ -1873,7 +1859,6 @@ function bind(container: HTMLElement): void {
       // Leaving paired mode drops a hand-picked axle, so a later pair choice
       // follows the clicked wheel again instead of a stale axle.
       if (state.installMode === "single") state.pairAxle = null;
-      state.error = "";
       redraw(container);
     });
   });
@@ -1881,7 +1866,6 @@ function bind(container: HTMLElement): void {
   const pairAxleSelect = container.querySelector<HTMLSelectElement>(".js-pair-axle");
   pairAxleSelect?.addEventListener("change", () => {
     state.pairAxle = pairAxleSelect.value === "rear" ? "rear" : "front";
-    state.error = "";
     redraw(container);
   });
   const pairTotalInput = container.querySelector<HTMLInputElement>(".js-pair-total");
@@ -1904,7 +1888,6 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLInputElement>('input[name="pattern"]').forEach((input) => {
     input.addEventListener("change", () => {
       state.rotatePattern = (input.value as RotationPattern) ?? "front_to_rear";
-      state.error = "";
       redraw(container);
     });
   });
@@ -1922,14 +1905,12 @@ function bind(container: HTMLElement): void {
         : state.replaceSelection.filter((candidate) => candidate !== id);
       // Paired mode only survives while the two tires stay on one axle.
       state.replacePairMode = state.replacePairMode && replacePairIsAvailable();
-      state.error = "";
       redraw(container);
     });
   });
   container.querySelectorAll<HTMLInputElement>(".js-replace-mode").forEach((input) => {
     input.addEventListener("change", () => {
       state.replacePairMode = input.value === "pair" && replacePairIsAvailable();
-      state.error = "";
       redraw(container);
     });
   });
@@ -1940,7 +1921,6 @@ function bind(container: HTMLElement): void {
       if (!id) return;
       state.replaceSelection = [...new Set([...state.replaceSelection, id])];
       state.replacePairMode = replacePairIsAvailable();
-      state.error = "";
       redraw(container);
     });
   });
@@ -2005,7 +1985,6 @@ async function saveWithForm(
   const token = activeViewToken;
   rememberFormValues(form);
   state.saving = true;
-  state.error = "";
   state.modal = null;
   redraw(container);
   try {
@@ -2015,16 +1994,19 @@ async function saveWithForm(
     // The user moved to another page meanwhile: keep the closed form closed.
     if (token !== activeViewToken) return;
     state.modal = modal;
-    state.error = error instanceof Error ? error.message : t("tires.errorGeneric");
     redraw(container);
+    showTireToast(
+      error instanceof Error ? error.message : t("tires.errorGeneric"),
+      "error",
+    );
     return;
   }
   state.saving = false;
   if (token !== activeViewToken) return;
   onSuccess?.();
   closeForm();
-  state.reminderNotice = successMessage;
   redraw(container);
+  showTireToast(successMessage);
 }
 
 /** True when an active tire of the vehicle sits on one of the axle's wheels. */
@@ -2090,8 +2072,6 @@ function syncManualTargets(container: HTMLElement): void {
 
 function closeForm(): void {
   state.formValues = {};
-  state.error = "";
-  state.reminderNotice = "";
   state.detailMenuOpen = false;
 }
 
@@ -2155,7 +2135,8 @@ function numberOrNull(raw: FormDataEntryValue | null): number | null {
 }
 
 function fail(container: HTMLElement, message: string): void {
-  state.error = message;
+  // The form stays open with its values; the reason shows as a toast.
+  showTireToast(message, "error");
   redraw(container);
 }
 
@@ -2240,6 +2221,7 @@ async function submitPairInstall(container: HTMLElement, form: HTMLFormElement):
 }
 
 async function submitRotate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
+  if (state.saving) return;
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -2263,21 +2245,20 @@ async function submitRotate(container: HTMLElement, form: HTMLFormElement): Prom
     if (assignments.length === 0) return fail(container, t("tires.manualHint"));
   }
 
-  try {
-    await rotateVehicleTires({
-      vehicleId,
-      pattern,
-      assignments,
-      eventDate: String(data.get("eventDate") ?? todayIso()),
-      odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
-      notes: String(data.get("notes") ?? ""),
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      rotateVehicleTires({
+        vehicleId,
+        pattern,
+        assignments,
+        eventDate: String(data.get("eventDate") ?? todayIso()),
+        odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
+        notes: String(data.get("notes") ?? ""),
+      }),
+    t("tires.rotateSaved"),
+  );
 }
 
 async function submitReplace(container: HTMLElement, form: HTMLFormElement): Promise<void> {
@@ -2360,34 +2341,32 @@ async function submitReplace(container: HTMLElement, form: HTMLFormElement): Pro
 }
 
 async function submitEdit(container: HTMLElement, form: HTMLFormElement): Promise<void> {
-  if (state.modal?.kind !== "edit") return;
+  if (state.saving || state.modal?.kind !== "edit") return;
   const tireId = state.modal.tireId;
   const data = new FormData(form);
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
-  try {
-    await updateTire({
-      tireId,
-      brand,
-      // Model is not editable; keep whatever the tire already has.
-      model: store.get().tires.find((t) => t.id === tireId)?.model ?? null,
-      dotCode: String(data.get("dotCode") ?? "").trim() || null,
-      installationDate: String(data.get("installationDate") ?? todayIso()),
-      installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
-      purchasePrice: numberOrNull(data.get("purchasePrice")),
-      expectedLifespanKm:
-        numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
-      condition: readCondition(data.get("condition")),
-      previousKilometers: numberOrNull(data.get("previousKilometers")),
-      notes: String(data.get("notes") ?? ""),
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  state.reminderNotice = t("tires.editSaved");
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      updateTire({
+        tireId,
+        brand,
+        // Model is not editable; keep whatever the tire already has.
+        model: store.get().tires.find((t) => t.id === tireId)?.model ?? null,
+        dotCode: String(data.get("dotCode") ?? "").trim() || null,
+        installationDate: String(data.get("installationDate") ?? todayIso()),
+        installationOdometer: numberOrNull(data.get("installationOdometer")) ?? 0,
+        purchasePrice: numberOrNull(data.get("purchasePrice")),
+        expectedLifespanKm:
+          numberOrNull(data.get("expectedLifespanKm")) ?? DEFAULT_TIRE_LIFESPAN_KM,
+        condition: readCondition(data.get("condition")),
+        previousKilometers: numberOrNull(data.get("previousKilometers")),
+        notes: String(data.get("notes") ?? ""),
+      }),
+    t("tires.editSaved"),
+  );
 }
 
 async function submitMove(container: HTMLElement, form: HTMLFormElement): Promise<void> {
@@ -2410,40 +2389,38 @@ async function submitMove(container: HTMLElement, form: HTMLFormElement): Promis
 }
 
 async function submitDeactivate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
-  if (state.modal?.kind !== "deactivate") return;
+  if (state.saving || state.modal?.kind !== "deactivate") return;
+  const tireId = state.modal.tireId;
   const data = new FormData(form);
-  try {
-    await deactivateVehicleTire({
-      tireId: state.modal.tireId,
-      eventDate: String(data.get("eventDate") ?? todayIso()),
-      odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
-      notes: "",
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  state.reminderNotice = t("tires.deactivateSaved");
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      deactivateVehicleTire({
+        tireId,
+        eventDate: String(data.get("eventDate") ?? todayIso()),
+        odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
+        notes: "",
+      }),
+    t("tires.deactivateSaved"),
+  );
 }
 
 async function submitReactivate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
-  if (state.modal?.kind !== "reactivate") return;
+  if (state.saving || state.modal?.kind !== "reactivate") return;
+  const tireId = state.modal.tireId;
   const data = new FormData(form);
-  try {
-    await reactivateVehicleTire({
-      tireId: state.modal.tireId,
-      position: String(data.get("position") ?? "spare") as TirePosition,
-      eventDate: String(data.get("eventDate") ?? todayIso()),
-      odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
-      notes: "",
-    });
-  } catch (error) {
-    return fail(container, error instanceof Error ? error.message : t("tires.errorGeneric"));
-  }
-  state.modal = null;
-  closeForm();
-  state.reminderNotice = t("tires.reactivateSaved");
-  redraw(container);
+  await saveWithForm(
+    container,
+    form,
+    () =>
+      reactivateVehicleTire({
+        tireId,
+        position: String(data.get("position") ?? "spare") as TirePosition,
+        eventDate: String(data.get("eventDate") ?? todayIso()),
+        odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
+        notes: "",
+      }),
+    t("tires.reactivateSaved"),
+  );
 }

@@ -910,6 +910,10 @@ export function deactivateTire(
  *
  * The re-installation is a new event. The FIRST installation date and
  * odometer are kept unchanged, and the tire's history stays as it was.
+ *
+ * A chosen position may already hold an active tire. That tire then leaves
+ * the cycle in the same event (like a replacement): its data and history
+ * stay, so one position never holds two active tires.
  */
 export function reactivateTire(
   draft: Dataset,
@@ -924,11 +928,14 @@ export function reactivateTire(
   const tire = draft.tires.find((candidate) => candidate.id === params.tireId);
   if (!tire) throw new Error("لاستیک یافت نشد");
   if (tire.status !== "inactive") throw new Error("این لاستیک غیرفعال نیست");
-  if (!isPositionAvailable(draft.tires, tire.vehicleId, params.position)) {
-    throw new Error(
-      `موقعیت ${getTirePositionDisplayName(params.position)} اشغال شده است`,
-    );
-  }
+  const occupant =
+    draft.tires.find(
+      (candidate) =>
+        candidate.id !== tire.id &&
+        candidate.vehicleId === tire.vehicleId &&
+        candidate.status === "active" &&
+        candidate.currentPosition === params.position,
+    ) ?? null;
 
   const now = new Date().toISOString();
   const event: TireEvent = {
@@ -959,6 +966,25 @@ export function reactivateTire(
   tire.status = "active";
   tire.currentPosition = params.position;
   tire.updatedAt = now;
+
+  if (occupant) {
+    // Same rule as a replacement: the old tire leaves the cycle, keeps its
+    // facts and history, and leaves the slot free for the restored tire.
+    occupant.status = "inactive";
+    occupant.updatedAt = now;
+    draft.tireEventItems.push({
+      id: createId(),
+      tireEventId: event.id,
+      tireId: occupant.id,
+      fromPosition: params.position,
+      toPosition: null,
+      newTireId: tire.id,
+      newStatus: "inactive",
+      individualCost: null,
+      createdAt: now,
+    });
+    releaseTireReminders(draft, [occupant]);
+  }
 
   return { event };
 }

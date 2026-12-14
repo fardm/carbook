@@ -422,7 +422,7 @@ describe("deactivation and reactivation", () => {
     expect(getCurrentTirePositions(data.tires, VEHICLE_ID).spare?.id).toBe(fl);
   });
 
-  it("rejects a reactivation into an occupied position and a second spare", () => {
+  it("reactivates into an occupied position by retiring the current tire", () => {
     const data = dataset();
     const [fl, fr] = installFour(data);
     deactivateTire(data, {
@@ -432,27 +432,45 @@ describe("deactivation and reactivation", () => {
       notes: "",
     });
 
-    expect(() =>
-      reactivateTire(data, {
-        tireId: fl,
-        position: "front_right",
-        eventDate: "2026-09-01",
-        odometerAtEvent: 40_000,
-        notes: "",
-      }),
-    ).toThrow();
-    expect(data.tires.find((tire) => tire.id === fl)?.status).toBe("inactive");
-
     reactivateTire(data, {
       tireId: fl,
-      position: "spare",
+      position: "front_right",
       eventDate: "2026-09-01",
       odometerAtEvent: 40_000,
       notes: "",
     });
+
+    // The restored tire takes the slot; the old tire leaves the cycle but
+    // keeps its history, so no position holds two active tires.
+    const restored = data.tires.find((tire) => tire.id === fl)!;
+    expect(restored.status).toBe("active");
+    expect(restored.currentPosition).toBe("front_right");
+    expect(getCurrentTirePositions(data.tires, VEHICLE_ID).front_right?.id).toBe(fl);
+    const retired = data.tires.find((tire) => tire.id === fr)!;
+    expect(retired.status).toBe("inactive");
+    const restoreEvent = data.tireEvents.at(-1)!;
+    expect(
+      data.tireEventItems.find(
+        (item) => item.tireId === fr && item.tireEventId === restoreEvent.id,
+      )?.newTireId,
+    ).toBe(fl);
+    expect(tireHistory(data, fr)).toHaveLength(2);
+
+    deactivateTire(data, {
+      tireId: fl,
+      eventDate: "2026-09-02",
+      odometerAtEvent: 40_500,
+      notes: "",
+    });
+    reactivateTire(data, {
+      tireId: fl,
+      position: "spare",
+      eventDate: "2026-09-03",
+      odometerAtEvent: 41_000,
+      notes: "",
+    });
     expect(data.tires.filter((tire) => tire.currentPosition === "spare")).toHaveLength(1);
     expect(() => install(data, "spare", "S2")).toThrow();
-    expect(data.tires.find((tire) => tire.id === fr)?.status).toBe("active");
   });
 });
 

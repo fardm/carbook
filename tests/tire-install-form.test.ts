@@ -143,7 +143,9 @@ describe("tire install form", () => {
 
     expect(store.get().tires).toHaveLength(2);
     expect(view.textContent).not.toContain(WARNING);
-    expect(view.textContent).toContain("دو لاستیک ثبت و نصب شد.");
+    expect(document.querySelector(".tire-toast")?.textContent).toContain(
+      "دو لاستیک ثبت و نصب شد.",
+    );
   });
 
   it("brings the same form back with its values when the save fails", async () => {
@@ -166,7 +168,9 @@ describe("tire install form", () => {
     // The form is back with the typed brand and the real backend error.
     expect(view.querySelector("#tire-install-form")).not.toBeNull();
     expect(view.querySelector<HTMLInputElement>("#tire-brand")!.value).toBe("Bridgestone");
-    expect(view.textContent).toContain("ذخیره‌سازی ابری ناموفق بود");
+    expect(document.querySelector(".tire-toast--error")?.textContent).toContain(
+      "ذخیره‌سازی ابری ناموفق بود",
+    );
     // The failed write was rolled back, so no tire stays behind.
     expect(store.get().tires).toHaveLength(0);
   });
