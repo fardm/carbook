@@ -1,5 +1,5 @@
 import { todayIso } from "../domain/calendar";
-import { calculateTire, tireHistory, tireUsageKm } from "../domain/tire-calculations";
+import { calculateTire, tireUsageKm } from "../domain/tire-calculations";
 import type {
   RotationPattern,
   Tire,
@@ -584,7 +584,6 @@ function tireDetailHtml(tireId: string): string {
     undefined,
     tireUsageKm(dataset, tire, vehicle?.currentOdometer ?? null),
   );
-  const history = tireHistory(dataset, tire.id);
   const open = state.detailMenuOpen;
   const ageText = tireAgeText(calc.ageInMonths);
 
@@ -704,15 +703,6 @@ function tireDetailHtml(tireId: string): string {
       </dl>
       ${tire.notes ? `<p class="tire-muted">${escHtml(tire.notes)}</p>` : ""}
     </section>
-
-    ${accordionHtml(
-      t("tires.history"),
-      history.length === 0
-        ? `<p class="tire-muted">${t("tires.noHistory")}</p>`
-        : `<ul class="tire-history">${history
-            .map(({ event }) => eventCardHtml(event))
-            .join("")}</ul>`,
-    )}
   `;
 }
 
@@ -1557,6 +1547,11 @@ function moveModalHtml(tireId: string): string {
       )
       .map((candidate) => candidate.currentPosition),
   );
+  // Every position except the tire's own current one is offered; occupied
+  // slots stay visible but cannot be picked, so the field is never empty.
+  const targets = ALL_TIRE_POSITIONS.filter((pos) => pos !== tire.currentPosition);
+  const freeTargets = targets.filter((pos) => !occupied.has(pos));
+  const noFreeTarget = freeTargets.length === 0;
   return `
     <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.moveTitle")}">
       <form id="tire-move-form" class="form" novalidate>
@@ -1565,15 +1560,18 @@ function moveModalHtml(tireId: string): string {
         <div class="field">
           <label class="field__label" for="tire-move-target">${t("tires.newPosition")}</label>
           <select class="field__input" id="tire-move-target" name="toPosition">
-            ${ALL_TIRE_POSITIONS.filter((pos) => pos !== tire.currentPosition)
+            ${targets
               .map(
                 (pos) =>
-                  `<option value="${pos}" ${occupied.has(pos) ? "disabled" : ""}>${getTirePositionDisplayName(
+                  `<option value="${pos}" ${
+                    occupied.has(pos) ? "disabled" : ""
+                  }${pos === freeTargets[0] ? " selected" : ""}>${getTirePositionDisplayName(
                     pos,
-                  )}${occupied.has(pos) ? ` (${t("tires.emptyPosition")})` : ""}</option>`,
+                  )}${occupied.has(pos) ? ` — ${t("tires.positionOccupied")}` : ""}</option>`,
               )
               .join("")}
           </select>
+          ${noFreeTarget ? `<p class="field__hint">${t("tires.noFreePosition")}</p>` : ""}
         </div>
         <div class="form__grid">
           <div class="field">
@@ -1594,7 +1592,9 @@ function moveModalHtml(tireId: string): string {
         </div>
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--filled">${t("tires.doMove")}</button>
+          <button type="submit" class="btn btn--filled" ${
+            noFreeTarget ? "disabled" : ""
+          }>${t("tires.doMove")}</button>
         </div>
       </form>
     </div>
@@ -1651,6 +1651,13 @@ function reactivateModalHtml(tireId: string): string {
   const freePositions = ALL_TIRE_POSITIONS.filter((position) =>
     isFreePosition(dataset, tire.vehicleId, position),
   );
+  const saved = formValue("position");
+  const chosenPosition = freePositions.includes(saved as TirePosition)
+    ? saved
+    : freePositions.includes("spare")
+      ? "spare"
+      : (freePositions[0] ?? "");
+  const noFreePosition = freePositions.length === 0;
   return `
     <div class="modal modal--wide" role="dialog" aria-modal="true" aria-label="${t("tires.reactivateTitle")}">
       <form id="tire-reactivate-form" class="form" novalidate>
@@ -1664,11 +1671,12 @@ function reactivateModalHtml(tireId: string): string {
               .map(
                 (position) =>
                   `<option value="${position}" ${
-                    formValue("position", "spare") === position ? "selected" : ""
+                    chosenPosition === position ? "selected" : ""
                   }>${getTirePositionDisplayName(position)}</option>`,
               )
               .join("")}
           </select>
+          ${noFreePosition ? `<p class="field__hint">${t("tires.noFreePosition")}</p>` : ""}
         </div>
         <div class="form__grid">
           <div class="field">
@@ -1689,7 +1697,9 @@ function reactivateModalHtml(tireId: string): string {
         </div>
         <div class="form__actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
-          <button type="submit" class="btn btn--filled">${t("tires.doReactivate")}</button>
+          <button type="submit" class="btn btn--filled" ${
+            noFreePosition ? "disabled" : ""
+          }>${t("tires.doReactivate")}</button>
         </div>
       </form>
     </div>
