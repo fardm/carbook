@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { parseIso } from "../domain/calendar";
 import { store } from "../state/store";
 import { escHtml } from "../ui/escape";
 import { applyIcons } from "../ui/icons";
@@ -433,6 +434,7 @@ function expenseModalHtml(): string {
   const titleVal = escHtml(state.expenseFormValues.title ?? "");
   const amountVal = escHtml(state.expenseFormValues.amount ?? "");
   const descVal = escHtml(state.expenseFormValues.description ?? "");
+  const dateVal = state.expenseFormValues.date ?? new Date().toISOString().slice(0, 10);
   const categoryIdVal = state.expenseFormValues.categoryId ?? "";
   const actions = editing
     ? `
@@ -466,6 +468,11 @@ function expenseModalHtml(): string {
           <div class="field">
             <label class="field__label" for="expense-description">توضیحات</label>
             <textarea class="field__input" id="expense-description" name="description">${descVal}</textarea>
+          </div>
+          <div class="field">
+            <label class="field__label" for="expense-date">تاریخ هزینه</label>
+            ${dateFieldHtml({ fieldId: "expense-date", name: "date", value: dateVal, label: "تاریخ هزینه" })}
+            <p class="field__error" id="expense-error-date" hidden></p>
           </div>
           <div class="field">
             <label class="field__label" for="expense-category">دسته‌بندی</label>
@@ -644,6 +651,7 @@ function bind(container: HTMLElement): void {
           amount: rec?.amount != null ? String(rec.amount) : "",
           description: rec?.notes ?? rec?.description ?? "",
           categoryId: (store.get().expenses.find((e) => e.id === id)?.categoryId ?? "") ,
+          date: (store.get().expenses.find((e) => e.id === id)?.date ?? new Date().toISOString().slice(0, 10)),
         };
         rerender();
       }
@@ -694,6 +702,11 @@ function bind(container: HTMLElement): void {
     if (!target || !target.name) return;
     state.expenseFormValues[target.name] = target.value;
   });
+  expenseForm?.addEventListener("change", (event) => {
+    const target = event.target as HTMLInputElement | null;
+    if (!target || !target.name) return;
+    state.expenseFormValues[target.name] = target.value;
+  });
   expenseForm?.addEventListener("submit", (e) => {
     e.preventDefault();
     const fd = new FormData(expenseForm);
@@ -701,6 +714,8 @@ function bind(container: HTMLElement): void {
     const amountRaw = String(fd.get("amount") ?? "").trim();
     const amount = amountRaw === "" ? NaN : Number(toLatinDigits(amountRaw));
     const description = String(fd.get("description") ?? "").trim();
+    const dateRaw = String(fd.get("date") ?? "").trim();
+    const date = dateRaw === "" ? new Date().toISOString().slice(0, 10) : dateRaw;
     const categoryIdRaw = String(fd.get("categoryId") ?? "").trim();
     const categoryId = categoryIdRaw === "" || categoryIdRaw === "__new__" ? null : categoryIdRaw;
 
@@ -713,6 +728,12 @@ function bind(container: HTMLElement): void {
     if (!Number.isFinite(amount) || amount < 0) {
       const el = container.querySelector<HTMLElement>("#expense-error-amount");
       if (el) { el.textContent = "مبلغ معتبر نیست."; el.hidden = false; }
+      hasError = true;
+    }
+    // validate date
+        if (!parseIso(date)) {
+      const el = container.querySelector<HTMLElement>("#expense-error-date");
+      if (el) { el.textContent = "تاریخ معتبر نیست."; el.hidden = false; }
       hasError = true;
     }
     if (hasError) return;
@@ -730,7 +751,7 @@ function bind(container: HTMLElement): void {
         amount,
         notes: description,
         description,
-        date: now.slice(0, 10),
+        date,
         categoryId,
         createdAt: now,
         updatedAt: now,
@@ -760,6 +781,7 @@ function bind(container: HTMLElement): void {
           rec.notes = description;
           rec.description = description;
           rec.categoryId = categoryId;
+          rec.date = date;
           rec.updatedAt = new Date().toISOString();
         }
       }
