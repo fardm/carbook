@@ -13,6 +13,7 @@ const CUSTOM_FORMAT_ICON = "carbook-badge";
 /** Intentionally non-lucide assets (own viewBox + internal fills / custom artwork). */
 const CUSTOM_FORMAT_ICONS = new Set([
   "carbook-badge",
+  "cogwheel",
   "air-conditioner",
   "battery",
   "brake-pads",
@@ -26,6 +27,7 @@ const CUSTOM_FORMAT_ICONS = new Set([
   "snowflake",
   "spark-plug",
   "timing-belt",
+  "wire",
   "tire",
   "wheel-balancing",
 ]);

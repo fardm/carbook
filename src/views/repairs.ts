@@ -12,7 +12,7 @@ import { escHtml } from "../ui/escape";
 import { alignFabBar } from "../ui/fab";
 import { faNum, formatDate } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
-import { applyIcons } from "../ui/icons";
+import { applyIcons, CUSTOM_ICON_CHOICES } from "../ui/icons";
 import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
 import { matchesTitle } from "../ui/text-search";
 import { repairDetailHash, repairIdFromHash } from "../ui/router";
@@ -562,7 +562,7 @@ function repairFormModalHtml(): string {
   `;
 }
 
-const REPAIR_SERVICE_ICON_CHOICES: readonly string[] = [...new Set([...CATALOG.map((e) => e.icon), ...REPAIR_CATALOG.map((e) => e.icon)])];
+const REPAIR_SERVICE_ICON_CHOICES: readonly string[] = [...new Set([...CUSTOM_ICON_CHOICES, ...CATALOG.map((e) => e.icon), ...REPAIR_CATALOG.map((e) => e.icon)])];
 
 function iconPickerModalHtml(): string {
   const grid = REPAIR_SERVICE_ICON_CHOICES.map((icon) => `<button type="button" class="icon-choice js-form-icon-choice ${state.icon === icon ? "icon-choice--active" : ""}" data-form-icon="${icon}" aria-pressed="${state.icon === icon}"><span data-icon="${icon}"></span></button>`).join("");
