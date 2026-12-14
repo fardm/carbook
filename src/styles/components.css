@@ -4489,3 +4489,15 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
 .expenses-sort-icon.expenses-sort--asc {
   transform: rotate(180deg);
 }
+
+/* --- Expenses type filter header --- */
+.expenses-type-filter--active {
+  color: var(--md-sys-color-primary);
+}
+
+.expenses-type-filter-icon {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 2px;
+}

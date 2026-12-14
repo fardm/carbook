@@ -14,19 +14,20 @@ import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/r
 
 type TypeFilter = "all" | "service" | "repair" | "tire";
 type RangeMode = "all" | "1m" | "3m" | "1y" | "custom";
-type SortColumn = "title" | "type" | "date" | "amount";
+type SortColumn = "title" | "date" | "amount";
 type SortDirection = "asc" | "desc";
-interface ColumnSort {
-  column: SortColumn;
-  direction: SortDirection;
-}
+type TypePriority = "service" | "repair" | "tire";
+type SortState =
+  | { kind: "column"; column: SortColumn; direction: SortDirection }
+  | { kind: "typePriority"; type: TypePriority }
+  | null;
 
 interface ExpensesViewState {
   selectedVehicleId: string | null;
   vehicleMenuOpen: boolean;
   typeFilter: TypeFilter;
   typeMenuOpen: boolean;
-  columnSort: ColumnSort | null;
+  sortState: SortState;
   rangeMode: RangeMode;
   rangeMenuOpen: boolean;
   customStart: string;
@@ -37,10 +38,10 @@ interface ExpensesViewState {
 
 const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire"];
 const RANGE_MODES: readonly RangeMode[] = ["all", "1m", "3m", "1y", "custom"];
-const SORT_COLUMNS: readonly SortColumn[] = ["title", "type", "date", "amount"];
+const SORT_COLUMNS: readonly SortColumn[] = ["title", "date", "amount"];
 
 const TYPE_KEY = "carbook:expenses:typeFilter";
-const COLUMN_SORT_KEY = "carbook:expenses:columnSort";
+const SORT_STATE_KEY = "carbook:expenses:sortState";
 const RANGE_KEY = "carbook:expenses:rangeMode";
 const CUSTOM_START_KEY = "carbook:expenses:customStart";
 const CUSTOM_END_KEY = "carbook:expenses:customEnd";
@@ -50,7 +51,7 @@ const state: ExpensesViewState = {
   vehicleMenuOpen: false,
   typeFilter: readSortPreference(TYPE_KEY, TYPE_FILTERS, "all") as TypeFilter,
   typeMenuOpen: false,
-  columnSort: readColumnSort(),
+  sortState: readSortState(),
   rangeMode: readSortPreference(RANGE_KEY, RANGE_MODES, "1m") as RangeMode,
   rangeMenuOpen: false,
   customStart: safeStorageGet(CUSTOM_START_KEY),
@@ -75,20 +76,35 @@ function safeStorageSet(key: string, value: string): void {
   }
 }
 
-function readColumnSort(): ColumnSort | null {
-  const raw = safeStorageGet(COLUMN_SORT_KEY);
+function readSortState(): SortState {
+  const raw = safeStorageGet(SORT_STATE_KEY);
   if (!raw) return null;
+  if (raw.startsWith("type:")) {
+    const type = raw.slice(5) as TypePriority;
+    if (type === "service" || type === "repair" || type === "tire") {
+      return { kind: "typePriority", type };
+    }
+    return null;
+  }
   const parts = raw.split(":");
-  if (parts.length !== 2) return null;
-  const column = parts[0] as SortColumn;
-  const direction = parts[1] as SortDirection;
+  if (parts.length !== 3 || parts[0] !== "col") return null;
+  const column = parts[1] as SortColumn;
+  const direction = parts[2] as SortDirection;
   if (!SORT_COLUMNS.includes(column)) return null;
   if (direction !== "asc" && direction !== "desc") return null;
-  return { column, direction };
+  return { kind: "column", column, direction };
 }
 
-function writeColumnSort(value: ColumnSort | null): void {
-  safeStorageSet(COLUMN_SORT_KEY, value ? `${value.column}:${value.direction}` : "");
+function writeSortState(value: SortState): void {
+  if (!value) {
+    safeStorageSet(SORT_STATE_KEY, "");
+    return;
+  }
+  if (value.kind === "typePriority") {
+    safeStorageSet(SORT_STATE_KEY, `type:${value.type}`);
+    return;
+  }
+  safeStorageSet(SORT_STATE_KEY, `col:${value.column}:${value.direction}`);
 }
 
 export function renderExpenses(container: HTMLElement): () => void {
@@ -274,16 +290,23 @@ function filterByRange(items: Expense[]): Expense[] {
 
 function sortExpenses(items: Expense[]): Expense[] {
   const arr = [...items];
-  const sort = state.columnSort;
+  const sort = state.sortState;
   if (!sort) {
     return arr.sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
+  }
+  if (sort.kind === "typePriority") {
+    const chosen = sort.type;
+    return arr.sort((a, b) => {
+      const aChosen = a.type === chosen ? 0 : 1;
+      const bChosen = b.type === chosen ? 0 : 1;
+      if (aChosen !== bChosen) return aChosen - bChosen;
+      return b.date > a.date ? 1 : b.date < a.date ? -1 : 0;
+    });
   }
   const dir = sort.direction === "asc" ? 1 : -1;
   switch (sort.column) {
     case "title":
       return arr.sort((a, b) => dir * a.title.localeCompare(b.title, "fa"));
-    case "type":
-      return arr.sort((a, b) => dir * a.type.localeCompare(b.type));
     case "date":
       return arr.sort((a, b) => dir * (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
     case "amount":
@@ -305,20 +328,24 @@ function tableHtml(items: Expense[]): string {
       </tr>`,
     )
     .join("");
-  const sort = state.columnSort;
+  const sort = state.sortState;
   const headerCell = (column: SortColumn, label: string): string => {
-    const active = sort?.column === column;
-    const dirClass = active ? (sort?.direction === "asc" ? "expenses-sort--asc" : "expenses-sort--desc") : "";
+    const active = sort?.kind === "column" && sort.column === column;
+    const dirClass = active ? (sort.direction === "asc" ? "expenses-sort--asc" : "expenses-sort--desc") : "";
     const icon = active ? `<span class="expenses-sort-icon ${dirClass}" data-icon="chevron-down" aria-hidden="true"></span>` : "";
     return `<th><button type="button" class="expenses-sort-header js-sort-header" data-column="${column}">${label}${icon}</button></th>`;
   };
+  const typeIcons: Partial<Record<TypePriority, string>> = { service: "shield-check", repair: "wrench", tire: "tire" };
+  const typeHeaderActive = sort?.kind === "typePriority";
+  const typeHeaderIcon = typeHeaderActive ? `<span class="expenses-type-filter-icon" data-icon="${typeIcons[(sort as { type: TypePriority }).type]}" aria-hidden="true"></span>` : "";
+  const typeHeader = `<th><button type="button" class="expenses-sort-header js-type-sort-header ${typeHeaderActive ? "expenses-type-filter--active" : ""}">نوع هزینه${typeHeaderActive ? ` (${typeHeaderIcon})` : ""}</button></th>`;
   return `
     <div class="expenses-table-wrap">
       <table class="expenses-table">
         <thead>
           <tr>
             ${headerCell("title", "عنوان هزینه")}
-            ${headerCell("type", "نوع هزینه")}
+            ${typeHeader}
             ${headerCell("date", "تاریخ")}
             ${headerCell("amount", "مبلغ")}
           </tr>
@@ -473,17 +500,32 @@ function bind(container: HTMLElement): void {
     btn.addEventListener("click", () => {
       const col = btn.dataset.column as SortColumn | undefined;
       if (!col) return;
-      const current = state.columnSort;
-      if (!current || current.column !== col) {
-        state.columnSort = { column: col, direction: "asc" };
+      const current = state.sortState;
+      if (current?.kind !== "column" || current.column !== col) {
+        state.sortState = { kind: "column", column: col, direction: "asc" };
       } else if (current.direction === "asc") {
-        state.columnSort = { column: col, direction: "desc" };
+        state.sortState = { kind: "column", column: col, direction: "desc" };
       } else {
-        state.columnSort = null;
+        state.sortState = null;
       }
-      writeColumnSort(state.columnSort);
+      writeSortState(state.sortState);
       rerender();
     });
+  });
+
+  container.querySelector<HTMLButtonElement>(".js-type-sort-header")?.addEventListener("click", () => {
+    const current = state.sortState;
+    let next: SortState;
+    if (current?.kind === "typePriority") {
+      if (current.type === "service") next = { kind: "typePriority", type: "repair" };
+      else if (current.type === "repair") next = { kind: "typePriority", type: "tire" };
+      else next = null;
+    } else {
+      next = { kind: "typePriority", type: "service" };
+    }
+    state.sortState = next;
+    writeSortState(next);
+    rerender();
   });
 }
 
