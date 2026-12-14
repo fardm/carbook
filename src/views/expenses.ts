@@ -13,16 +13,20 @@ import { matchesTitle } from "../ui/text-search";
 import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/router";
 
 type TypeFilter = "all" | "service" | "repair" | "tire";
-type SortMode = "newest" | "oldest" | "amountDesc" | "amountAsc";
 type RangeMode = "all" | "1m" | "3m" | "1y" | "custom";
+type SortColumn = "title" | "type" | "date" | "amount";
+type SortDirection = "asc" | "desc";
+interface ColumnSort {
+  column: SortColumn;
+  direction: SortDirection;
+}
 
 interface ExpensesViewState {
   selectedVehicleId: string | null;
   vehicleMenuOpen: boolean;
   typeFilter: TypeFilter;
   typeMenuOpen: boolean;
-  sortMode: SortMode;
-  sortMenuOpen: boolean;
+  columnSort: ColumnSort | null;
   rangeMode: RangeMode;
   rangeMenuOpen: boolean;
   customStart: string;
@@ -32,11 +36,11 @@ interface ExpensesViewState {
 }
 
 const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire"];
-const SORT_MODES: readonly SortMode[] = ["newest", "oldest", "amountDesc", "amountAsc"];
 const RANGE_MODES: readonly RangeMode[] = ["all", "1m", "3m", "1y", "custom"];
+const SORT_COLUMNS: readonly SortColumn[] = ["title", "type", "date", "amount"];
 
 const TYPE_KEY = "carbook:expenses:typeFilter";
-const SORT_KEY = "carbook:expenses:sortMode";
+const COLUMN_SORT_KEY = "carbook:expenses:columnSort";
 const RANGE_KEY = "carbook:expenses:rangeMode";
 const CUSTOM_START_KEY = "carbook:expenses:customStart";
 const CUSTOM_END_KEY = "carbook:expenses:customEnd";
@@ -46,8 +50,7 @@ const state: ExpensesViewState = {
   vehicleMenuOpen: false,
   typeFilter: readSortPreference(TYPE_KEY, TYPE_FILTERS, "all") as TypeFilter,
   typeMenuOpen: false,
-  sortMode: readSortPreference(SORT_KEY, SORT_MODES, "newest") as SortMode,
-  sortMenuOpen: false,
+  columnSort: readColumnSort(),
   rangeMode: readSortPreference(RANGE_KEY, RANGE_MODES, "1m") as RangeMode,
   rangeMenuOpen: false,
   customStart: safeStorageGet(CUSTOM_START_KEY),
@@ -72,11 +75,26 @@ function safeStorageSet(key: string, value: string): void {
   }
 }
 
+function readColumnSort(): ColumnSort | null {
+  const raw = safeStorageGet(COLUMN_SORT_KEY);
+  if (!raw) return null;
+  const parts = raw.split(":");
+  if (parts.length !== 2) return null;
+  const column = parts[0] as SortColumn;
+  const direction = parts[1] as SortDirection;
+  if (!SORT_COLUMNS.includes(column)) return null;
+  if (direction !== "asc" && direction !== "desc") return null;
+  return { column, direction };
+}
+
+function writeColumnSort(value: ColumnSort | null): void {
+  safeStorageSet(COLUMN_SORT_KEY, value ? `${value.column}:${value.direction}` : "");
+}
+
 export function renderExpenses(container: HTMLElement): () => void {
   closeModals();
   state.vehicleMenuOpen = false;
   state.typeMenuOpen = false;
-  state.sortMenuOpen = false;
   state.rangeMenuOpen = false;
   state.customOpen = false;
   const draw = (): void => {
@@ -133,7 +151,6 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
     <div class="services-toolbar__controls">
       ${vehicleMenuHtml(dataset, selectedId)}
       ${typeFilterMenuHtml(noVehicles)}
-      ${sortMenuHtml(noVehicles)}
       ${rangeMenuHtml(noVehicles)}
       ${searchField}
     </div>
@@ -182,33 +199,6 @@ function typeFilterMenuHtml(disabled = false): string {
                 ${icons[opt] ? `<span data-icon="${icons[opt]}" aria-hidden="true"></span>` : ""}
                 ${labels[opt]}
                 ${state.typeFilter === opt ? `<span class="card-menu__check" aria-hidden="true" data-icon="circle-check"></span>` : ""}
-              </button>`).join("")}
-          </div>`
-        : ""}
-    </div>
-  `;
-}
-
-function sortMenuHtml(disabled = false): string {
-  const labels: Record<SortMode, string> = {
-    newest: "جدیدترین",
-    oldest: "قدیمی‌ترین",
-    amountDesc: "بیشترین هزینه",
-    amountAsc: "کمترین هزینه",
-  };
-  return `
-    <div class="sort-menu${state.sortMenuOpen ? " sort-menu--open" : ""}">
-      ${state.sortMenuOpen ? `<div class="card-menu__backdrop js-sort-menu-close"></div>` : ""}
-      <button type="button" class="btn btn--secondary sort-menu__trigger js-sort-menu-toggle" aria-haspopup="true" aria-expanded="${state.sortMenuOpen}" ${disabled ? "disabled" : ""}>
-        <span data-icon="arrow-up-down" aria-hidden="true"></span>
-        مرتب‌سازی
-      </button>
-      ${state.sortMenuOpen
-        ? `<div class="card-menu__popover sort-menu__popover" role="menu">
-            ${SORT_MODES.map((opt) => `
-              <button type="button" class="card-menu__item js-sort-option" data-sort="${opt}" aria-pressed="${state.sortMode === opt}">
-                ${labels[opt]}
-                ${state.sortMode === opt ? `<span class="card-menu__check" aria-hidden="true" data-icon="circle-check"></span>` : ""}
               </button>`).join("")}
           </div>`
         : ""}
@@ -284,15 +274,20 @@ function filterByRange(items: Expense[]): Expense[] {
 
 function sortExpenses(items: Expense[]): Expense[] {
   const arr = [...items];
-  switch (state.sortMode) {
-    case "newest":
-      return arr.sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
-    case "oldest":
-      return arr.sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
-    case "amountDesc":
-      return arr.sort((a, b) => b.amount - a.amount);
-    case "amountAsc":
-      return arr.sort((a, b) => a.amount - b.amount);
+  const sort = state.columnSort;
+  if (!sort) {
+    return arr.sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
+  }
+  const dir = sort.direction === "asc" ? 1 : -1;
+  switch (sort.column) {
+    case "title":
+      return arr.sort((a, b) => dir * a.title.localeCompare(b.title, "fa"));
+    case "type":
+      return arr.sort((a, b) => dir * a.type.localeCompare(b.type));
+    case "date":
+      return arr.sort((a, b) => dir * (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+    case "amount":
+      return arr.sort((a, b) => dir * (a.amount - b.amount));
   }
 }
 
@@ -310,15 +305,22 @@ function tableHtml(items: Expense[]): string {
       </tr>`,
     )
     .join("");
+  const sort = state.columnSort;
+  const headerCell = (column: SortColumn, label: string): string => {
+    const active = sort?.column === column;
+    const dirClass = active ? (sort?.direction === "asc" ? "expenses-sort--asc" : "expenses-sort--desc") : "";
+    const icon = active ? `<span class="expenses-sort-icon ${dirClass}" data-icon="chevron-down" aria-hidden="true"></span>` : "";
+    return `<th><button type="button" class="expenses-sort-header js-sort-header" data-column="${column}">${label}${icon}</button></th>`;
+  };
   return `
     <div class="expenses-table-wrap">
       <table class="expenses-table">
         <thead>
           <tr>
-            <th>عنوان هزینه</th>
-            <th>نوع هزینه</th>
-            <th>تاریخ</th>
-            <th>مبلغ</th>
+            ${headerCell("title", "عنوان هزینه")}
+            ${headerCell("type", "نوع هزینه")}
+            ${headerCell("date", "تاریخ")}
+            ${headerCell("amount", "مبلغ")}
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -403,27 +405,6 @@ function bind(container: HTMLElement): void {
     });
   });
 
-  // sort menu
-  container.querySelector(".js-sort-menu-toggle")?.addEventListener("click", () => {
-    state.sortMenuOpen = !state.sortMenuOpen;
-    rerender();
-  });
-  container.querySelector(".js-sort-menu-close")?.addEventListener("click", () => {
-    state.sortMenuOpen = false;
-    rerender();
-  });
-  container.querySelectorAll<HTMLButtonElement>(".js-sort-option").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const v = btn.dataset.sort as SortMode | undefined;
-      if (v) {
-        state.sortMode = v;
-        writeSortPreference(SORT_KEY, v);
-      }
-      state.sortMenuOpen = false;
-      rerender();
-    });
-  });
-
   // range menu
   container.querySelector(".js-range-menu-toggle")?.addEventListener("click", () => {
     state.rangeMenuOpen = !state.rangeMenuOpen;
@@ -485,6 +466,23 @@ function bind(container: HTMLElement): void {
       if (type === "service") window.location.hash = maintenanceDetailHash(id);
       else if (type === "repair") window.location.hash = repairDetailHash(id);
       else if (type === "tire") window.location.hash = tireDetailHash(id);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>(".js-sort-header").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const col = btn.dataset.column as SortColumn | undefined;
+      if (!col) return;
+      const current = state.columnSort;
+      if (!current || current.column !== col) {
+        state.columnSort = { column: col, direction: "asc" };
+      } else if (current.direction === "asc") {
+        state.columnSort = { column: col, direction: "desc" };
+      } else {
+        state.columnSort = null;
+      }
+      writeColumnSort(state.columnSort);
+      rerender();
     });
   });
 }
