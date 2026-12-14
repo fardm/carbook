@@ -222,6 +222,9 @@ export interface TireRow {
   installation_date: string;
   installation_odometer: number;
   purchase_price: number | null;
+  expected_lifespan_km: number | null;
+  condition: string;
+  previous_kilometers: number | null;
   current_position: string;
   status: string;
   notes: string;
@@ -385,6 +388,9 @@ export function datasetToTireRows(dataset: Dataset, userId: string): TireRow[] {
     installation_date: tire.installationDate,
     installation_odometer: tire.installationOdometer,
     purchase_price: tire.purchasePrice,
+    expected_lifespan_km: tire.expectedLifespanKm ?? null,
+    condition: tire.condition,
+    previous_kilometers: tire.previousKilometers,
     current_position: tire.currentPosition,
     status: tire.status,
     notes: tire.notes,
@@ -520,9 +526,13 @@ function rowToTire(row: TireRow): Dataset["tires"][number] {
     installationDate: row.installation_date,
     installationOdometer: Number(row.installation_odometer),
     purchasePrice: row.purchase_price != null ? Number(row.purchase_price) : null,
-    expectedLifespanKm: null,
-    condition: "new",
-    previousKilometers: null,
+    expectedLifespanKm:
+      row.expected_lifespan_km != null ? Number(row.expected_lifespan_km) : null,
+    condition: row.condition === "used" ? "used" : "new",
+    previousKilometers:
+      row.condition === "used" && row.previous_kilometers != null
+        ? Number(row.previous_kilometers)
+        : null,
     currentPosition: (row.current_position as Dataset["tires"][number]["currentPosition"]) ?? "spare",
     // Legacy cloud rows carry sold/scrapped; both mean "out of the cycle".
     status: row.status === "active" || row.status == null ? "active" : "inactive",

@@ -36,7 +36,7 @@ import {
 } from "../services/tire-service";
 import { store } from "../state/store";
 import { currencyLabel } from "../ui/currency";
-import { bindDateFields, dateFieldHtml } from "../ui/date-field";
+import { bindDateFields, commitDateFields, dateFieldHtml } from "../ui/date-field";
 import { escHtml } from "../ui/escape";
 import { alignFabBar } from "../ui/fab";
 import { bindFloatingFields } from "../ui/floating-field";
@@ -2442,6 +2442,7 @@ async function submitReplace(container: HTMLElement, form: HTMLFormElement): Pro
 async function submitEdit(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.saving || state.modal?.kind !== "edit") return;
   const tireId = state.modal.tireId;
+  commitDateFields(form);
   const data = new FormData(form);
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));

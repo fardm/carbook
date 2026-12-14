@@ -79,6 +79,17 @@ export function dateFieldHtml(opts: DateFieldOptions): string {
   `;
 }
 
+/** Commits every typed-but-uncommitted date in `container` to its hidden ISO
+ * input. Safe to call repeatedly; unparseable text is handed to form
+ * validation unchanged. */
+export function commitDateFields(container: HTMLElement): void {
+  container.querySelectorAll<HTMLElement>("[data-date-field]").forEach((root) => {
+    const input = root.querySelector<HTMLInputElement>("[data-df-input]");
+    const text = root.querySelector<HTMLInputElement>("[data-df-text]");
+    if (input && text) commitTypedDate(input, text);
+  });
+}
+
 /** Wires every `[data-date-field]` inside `container`. Call on each render. */
 export function bindDateFields(container: HTMLElement): void {
   container.querySelectorAll<HTMLElement>("[data-date-field]").forEach((root) => {
@@ -103,6 +114,13 @@ export function bindDateFields(container: HTMLElement): void {
     text.addEventListener("keydown", (event) => {
       if (event.key === "Enter") commitTypedDate(input, text);
     });
+  });
+  // Commit typed dates when any containing form is submitted, so a submit
+  // that never blurs the text input still carries the edited value.
+  container.querySelectorAll<HTMLFormElement>("form").forEach((form) => {
+    if (form.dataset.dfSubmitBound === "1") return;
+    form.dataset.dfSubmitBound = "1";
+    form.addEventListener("submit", () => commitDateFields(form));
   });
   registerGlobalClose();
 }
