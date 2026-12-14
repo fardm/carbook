@@ -297,6 +297,7 @@ function sortExpenses(items: Expense[]): Expense[] {
 
 function tableHtml(items: Expense[]): string {
   const currency = currencyLabel(store.get().settings.currency);
+  const total = items.reduce((sum, e) => sum + e.amount, 0);
   const rows = items
     .map(
       (e) => `
@@ -320,6 +321,12 @@ function tableHtml(items: Expense[]): string {
           </tr>
         </thead>
         <tbody>${rows}</tbody>
+        <tfoot>
+          <tr class="expenses-table__total">
+            <td colspan="3">جمع کل</td>
+            <td>${faNum(total)} ${escHtml(currency)}</td>
+          </tr>
+        </tfoot>
       </table>
     </div>
   `;

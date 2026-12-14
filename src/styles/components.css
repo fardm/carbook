@@ -4439,3 +4439,9 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   font-weight: 600;
   color: var(--md-sys-color-on-surface-variant);
 }
+
+/* --- Expenses table total row --- */
+.expenses-table__total td {
+  font-weight: 700;
+  border-top: 2px solid var(--md-sys-color-outline-variant);
+}
