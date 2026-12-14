@@ -339,7 +339,6 @@ create table if not exists public.expense_categories (
   id          uuid primary key,
   user_id     uuid not null references auth.users (id) on delete cascade,
   name        text not null,
-  icon        text not null default 'shapes',
   is_default  boolean not null default false,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()

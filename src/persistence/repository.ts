@@ -690,7 +690,6 @@ function normalizeExpenseCategories(rows: unknown): Dataset["expenseCategories"]
     out.push({
       id,
       name: typeof row.name === "string" && row.name !== "" ? row.name : "دسته‌بندی",
-      icon: typeof row.icon === "string" && row.icon !== "" ? row.icon : "shapes",
       isDefault: row.isDefault === true,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
       updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : new Date().toISOString(),

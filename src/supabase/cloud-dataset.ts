@@ -196,7 +196,6 @@ export interface ExpenseCategoryRow {
   id: string;
   user_id: string;
   name: string;
-  icon: string;
   is_default: boolean;
   created_at: string;
   updated_at: string;
@@ -476,7 +475,6 @@ export function datasetToExpenseCategoryRows(dataset: Dataset, userId: string): 
     id: toUuid(category.id, userId),
     user_id: userId,
     name: category.name,
-    icon: category.icon,
     is_default: category.isDefault,
     created_at: category.createdAt,
     updated_at: category.updatedAt,
@@ -698,7 +696,6 @@ function rowToExpenseCategory(row: ExpenseCategoryRow): ExpenseCategory {
   return {
     id: row.id.toLowerCase(),
     name: row.name,
-    icon: row.icon,
     isDefault: row.is_default,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

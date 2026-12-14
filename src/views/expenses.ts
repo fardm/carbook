@@ -10,7 +10,6 @@ import { bindDateFields, dateFieldHtml } from "../ui/date-field";
 import { extractExpenses, expenseTypeLabel, type Expense } from "../domain/expenses";
 import type { ExpenseCategory } from "../domain/types";
 import { createId } from "../domain/ids";
-import { CUSTOM_ICON_CHOICES } from "../ui/icons";
 import { toLatinDigits } from "../ui/format";
 import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
 import { matchesTitle } from "../ui/text-search";
@@ -41,10 +40,8 @@ interface ExpensesViewState {
   expenseDeleteConfirm: string | null;
   categoryForm: { mode: "add" } | { mode: "edit"; id: string } | null;
   categoryFormValues: Record<string, string>;
-  categoryIcon: string;
   categoryFilter: string;
   categoryMenuOpen: boolean;
-  categoryManageOpen: boolean;
 }
 
 const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire", "other"];
@@ -92,10 +89,8 @@ const state: ExpensesViewState = {
   expenseDeleteConfirm: null,
   categoryForm: null,
   categoryFormValues: {},
-  categoryIcon: "cogwheel",
   categoryFilter: "all",
   categoryMenuOpen: false,
-  categoryManageOpen: false,
 };
 
 function safeStorageGet(key: string): string {
@@ -134,15 +129,15 @@ function writeSortState(value: SortState): void {
   safeStorageSet(SORT_STATE_KEY, `col:${value.column}:${value.direction}`);
 }
 
-function ensureDefaultExpenseCategories(): void {
+export function ensureDefaultExpenseCategories(): void {
   const dataset = store.get();
   if (dataset.expenseCategories.length > 0) return;
   const now = new Date().toISOString();
   store.update((draft) => {
     draft.expenseCategories = [
-      { id: createId(), name: "لوازم یدکی", icon: "cogwheel", isDefault: true, createdAt: now, updatedAt: now },
-      { id: createId(), name: "لوازم جانبی", icon: "shapes", isDefault: true, createdAt: now, updatedAt: now },
-      { id: createId(), name: "نظافت", icon: "spray-can", isDefault: true, createdAt: now, updatedAt: now },
+      { id: createId(), name: "لوازم یدکی", isDefault: true, createdAt: now, updatedAt: now },
+      { id: createId(), name: "لوازم جانبی", isDefault: true, createdAt: now, updatedAt: now },
+      { id: createId(), name: "نظافت", isDefault: true, createdAt: now, updatedAt: now },
     ];
   });
 }
@@ -186,7 +181,6 @@ function expensesViewHtml(): string {
     ${state.customOpen ? customRangeModalHtml() : ""}
     ${state.expenseForm ? expenseModalHtml() : ""}
     ${state.categoryForm ? categoryModalHtml() : ""}
-    ${state.categoryManageOpen ? categoryManageModalHtml() : ""}
     ${state.expenseDeleteConfirm ? expenseDeleteConfirmModalHtml() : ""}
   `;
 }
@@ -218,7 +212,6 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
       ${searchField}
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-      <button type="button" class="btn btn--secondary js-manage-categories" ${noVehicles ? "disabled" : ""}>مدیریت دسته‌بندی‌ها</button>
       ${addButton}
     </div>
   </div>`;
@@ -494,7 +487,6 @@ function categoryModalHtml(): string {
   const title = editing ? "ویرایش دسته‌بندی" : "ایجاد دسته‌بندی جدید";
   const submitLabel = editing ? "ذخیره" : "ایجاد";
   const nameVal = escHtml(state.categoryFormValues.name ?? "");
-  const iconVal = state.categoryIcon || "cogwheel";
   return `
     <div class="modal-overlay" style="z-index:1001">
       <div class="modal" role="dialog" aria-modal="true">
@@ -504,17 +496,6 @@ function categoryModalHtml(): string {
             <label class="field__label" for="category-name">نام دسته‌بندی</label>
             <input class="field__input" id="category-name" name="name" type="text" value="${nameVal}" />
             <p class="field__error" id="category-error-name" hidden></p>
-          </div>
-          <div class="field">
-            <label class="field__label">آیکون</label>
-            <div class="icon-selection-row">
-              <div class="icon-preview-box"><span data-icon="${escHtml(iconVal)}"></span></div>
-              <span class="icon-selection-row__title">${escHtml(iconVal)}</span>
-              <button type="button" class="icon-selection-row__button js-category-icon-toggle">انتخاب آیکون</button>
-            </div>
-            <div class="js-category-icon-grid" hidden style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:8px;">
-              ${CUSTOM_ICON_CHOICES.map((icon) => `<button type="button" class="icon-btn js-category-icon-choice" data-icon-choice="${escHtml(icon)}" aria-label="${escHtml(icon)}"><span data-icon="${escHtml(icon)}"></span></button>`).join("")}
-            </div>
           </div>
           <div class="form__actions">
             <button type="button" class="btn btn--text js-category-cancel">انصراف</button>
@@ -526,32 +507,6 @@ function categoryModalHtml(): string {
   `;
 }
 
-function categoryManageModalHtml(): string {
-  const rows = store.get().expenseCategories.map((c) => `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--md-sys-color-outline-variant);">
-      <div style="display:flex;align-items:center;gap:8px;">
-        <span data-icon="${escHtml(c.icon)}" aria-hidden="true"></span>
-        <span>${escHtml(c.name)}</span>
-        ${c.isDefault ? `<span style="font-size:12px;color:var(--md-sys-color-on-surface-variant)">(پیش‌فرض)</span>` : ""}
-      </div>
-      <div style="display:flex;gap:8px;">
-        ${c.isDefault ? "" : `<button type="button" class="btn btn--text js-category-edit" data-category-id="${escHtml(c.id)}">ویرایش</button>
-        <button type="button" class="btn btn--text btn--danger js-category-delete" data-category-id="${escHtml(c.id)}">حذف</button>`}
-      </div>
-    </div>
-  `).join("");
-  return `
-    <div class="modal-overlay" style="z-index:1002">
-      <div class="modal" role="dialog" aria-modal="true">
-        <div class="form__title">مدیریت دسته‌بندی‌ها</div>
-        <div>${rows || "<p>دسته‌بندی‌ای وجود ندارد.</p>"}</div>
-        <div class="form__actions">
-          <button type="button" class="btn btn--text js-category-manage-close">بستن</button>
-        </div>
-      </div>
-    </div>
-  `;
-}
 
 function expenseDeleteConfirmModalHtml(): string {
   const id = state.expenseDeleteConfirm;
@@ -818,7 +773,6 @@ function bind(container: HTMLElement): void {
     const value = (event.target as HTMLSelectElement).value;
     if (value === "__new__") {
       state.categoryForm = { mode: "add" };
-      state.categoryIcon = "cogwheel";
       state.categoryFormValues = {};
       rerender();
       return;
@@ -831,19 +785,6 @@ function bind(container: HTMLElement): void {
     state.categoryFormValues = {};
     rerender();
   });
-  container.querySelector(".js-category-icon-toggle")?.addEventListener("click", () => {
-    const grid = container.querySelector<HTMLElement>(".js-category-icon-grid");
-    if (grid) grid.hidden = !grid.hidden;
-  });
-  container.querySelectorAll<HTMLButtonElement>(".js-category-icon-choice").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.categoryIcon = btn.dataset.iconChoice ?? state.categoryIcon;
-      const grid = container.querySelector<HTMLElement>(".js-category-icon-grid");
-      if (grid) grid.hidden = true;
-      rerender();
-    });
-  });
-
   const categoryForm = container.querySelector<HTMLFormElement>("#category-form");
   categoryForm?.addEventListener("input", (event) => {
     const target = event.target as HTMLInputElement | null;
@@ -867,7 +808,6 @@ function bind(container: HTMLElement): void {
         const cat = draft.expenseCategories.find((c) => c.id === id);
         if (cat) {
           cat.name = name;
-          cat.icon = state.categoryIcon;
           cat.updatedAt = new Date().toISOString();
         }
       });
@@ -879,7 +819,6 @@ function bind(container: HTMLElement): void {
         const category: ExpenseCategory = {
           id,
           name,
-          icon: state.categoryIcon,
           isDefault: false,
           createdAt: now,
           updatedAt: now,
@@ -898,46 +837,6 @@ function bind(container: HTMLElement): void {
   container.querySelector<HTMLSelectElement>(".js-category-filter")?.addEventListener("change", (event) => {
     state.categoryFilter = (event.target as HTMLSelectElement).value;
     rerender();
-  });
-
-  container.querySelector(".js-manage-categories")?.addEventListener("click", () => {
-    state.categoryManageOpen = true;
-    rerender();
-  });
-  container.querySelector(".js-category-manage-close")?.addEventListener("click", () => {
-    state.categoryManageOpen = false;
-    rerender();
-  });
-  container.querySelectorAll<HTMLButtonElement>(".js-category-edit").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.categoryId;
-      if (!id) return;
-      const category = store.get().expenseCategories.find((c) => c.id === id);
-      if (!category) return;
-      state.categoryForm = { mode: "edit", id };
-      state.categoryIcon = category.icon;
-      state.categoryFormValues = { name: category.name };
-      state.categoryManageOpen = false;
-      rerender();
-    });
-  });
-  container.querySelectorAll<HTMLButtonElement>(".js-category-delete").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const id = btn.dataset.categoryId;
-      if (!id) return;
-      if (!window.confirm("آیا از حذف این دسته‌بندی مطمئن هستید؟")) return;
-      store.update((draft) => {
-        draft.expenseCategories = draft.expenseCategories.filter((c) => c.id !== id);
-        for (const key of OTHER_EXPENSE_KEYS) {
-          const arr = (draft as unknown as Record<string, unknown>)[key];
-          if (!Array.isArray(arr)) continue;
-          for (const rec of arr as any[]) {
-            if (rec?.categoryId === id) rec.categoryId = null;
-          }
-        }
-      });
-      rerender();
-    });
   });
 
   container.querySelector(".js-expense-delete")?.addEventListener("click", () => {
@@ -986,5 +885,4 @@ function closeModals(): void {
   state.expenseDeleteConfirm = null;
   state.categoryForm = null;
   state.categoryFormValues = {};
-  state.categoryManageOpen = false;
 }

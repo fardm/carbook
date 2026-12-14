@@ -15,6 +15,8 @@ import {
 } from "../persistence/import-export";
 import { remapDatasetIds } from "../domain/id-remap";
 import { store } from "../state/store";
+import { createId } from "../domain/ids";
+import { ensureDefaultExpenseCategories } from "./expenses";
 import { escHtml } from "../ui/escape";
 import { faNum, formatDateTime } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
@@ -38,9 +40,12 @@ interface SettingsViewState {
   issues: ImportIssue[] | null;
   /** True right after a successful import (dismissible). */
   imported: boolean;
+  /** Expense category create/edit form. */
+  categoryForm: { mode: "add" } | { mode: "edit"; id: string } | null;
+  categoryFormValues: Record<string, string>;
 }
 
-const state: SettingsViewState = { pending: null, issues: null, imported: false };
+const state: SettingsViewState = { pending: null, issues: null, imported: false, categoryForm: null, categoryFormValues: {} };
 
 const THEME_KEYS: Record<ThemePreference, MessageKey> = {
   system: "settings.themeSystem",
@@ -80,6 +85,7 @@ const ISSUE_KEYS: Record<ImportIssueKind, MessageKey> = {
 const MAX_SHOWN_ISSUES = 15;
 
 export function renderSettings(container: HTMLElement): () => void {
+  ensureDefaultExpenseCategories();
   const draw = (): void => {
     container.innerHTML = settingsViewHtml();
     bind(container);
@@ -99,8 +105,10 @@ function settingsViewHtml(): string {
       ${currencyCardHtml(dataset)}
       ${appearanceCardHtml(dataset)}
       ${notificationsCardHtml()}
+      ${expenseCategoriesCardHtml(dataset)}
       ${backupCardHtml(dataset)}
       ${restoreCardHtml()}
+      ${state.categoryForm ? categoryModalHtml() : ""}
     </div>
   `;
 }
@@ -341,6 +349,71 @@ function previewHtml(pending: { fileName: string; dataset: Dataset }): string {
   `;
 }
 
+/* --- Expense categories card --- */
+
+const OTHER_EXPENSE_KEYS = ["expenses", "otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const;
+
+function expenseCategoriesCardHtml(dataset: Dataset): string {
+  const defaults = dataset.expenseCategories.filter((c) => c.isDefault);
+  const custom = dataset.expenseCategories.filter((c) => !c.isDefault);
+  const defaultRows = defaults
+    .map(
+      (c) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--md-sys-color-outline-variant);">
+          <span>${escHtml(c.name)}</span>
+          <span style="font-size:12px;color:var(--md-sys-color-on-surface-variant);">پیش‌فرض</span>
+        </div>`,
+    )
+    .join("");
+  const customRows = custom
+    .map(
+      (c) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--md-sys-color-outline-variant);">
+          <span>${escHtml(c.name)}</span>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="btn btn--text js-settings-category-edit" data-category-id="${escHtml(c.id)}" aria-label="ویرایش"><span data-icon="pencil"></span></button>
+            <button type="button" class="btn btn--text btn--danger js-settings-category-delete" data-category-id="${escHtml(c.id)}" aria-label="حذف"><span data-icon="trash-2"></span></button>
+          </div>
+        </div>`,
+    )
+    .join("");
+  return `
+    <section class="card">
+      <h2 class="card__title">مدیریت دسته‌بندی‌های هزینه</h2>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+        <button type="button" class="btn btn--secondary js-settings-category-add">افزودن دسته‌بندی</button>
+      </div>
+      ${defaults.length > 0 ? `<div style="margin-bottom:8px;"><div style="font-size:12px;color:var(--md-sys-color-on-surface-variant);margin-bottom:4px;">پیش‌فرض</div>${defaultRows}</div>` : ""}
+      <div><div style="font-size:12px;color:var(--md-sys-color-on-surface-variant);margin-bottom:4px;">اختصاصی</div>${customRows || "<p style=\"font-size:13px;color:var(--md-sys-color-on-surface-variant);\">دسته‌بندی اختصاصی‌ای وجود ندارد.</p>"}</div>
+    </section>
+  `;
+}
+
+function categoryModalHtml(): string {
+  const editing = state.categoryForm?.mode === "edit";
+  const title = editing ? "ویرایش دسته‌بندی" : "ایجاد دسته‌بندی جدید";
+  const submitLabel = editing ? "ذخیره" : "ایجاد";
+  const nameVal = escHtml(state.categoryFormValues.name ?? "");
+  return `
+    <div class="modal-overlay">
+      <div class="modal" role="dialog" aria-modal="true">
+        <form id="settings-category-form" class="form" novalidate>
+          <div class="form__title">${escHtml(title)}</div>
+          <div class="field">
+            <label class="field__label" for="settings-category-name">نام دسته‌بندی</label>
+            <input class="field__input" id="settings-category-name" name="name" type="text" value="${nameVal}" />
+            <p class="field__error" id="settings-category-error-name" hidden></p>
+          </div>
+          <div class="form__actions">
+            <button type="button" class="btn btn--text js-settings-category-cancel">انصراف</button>
+            <button type="submit" class="btn btn--filled">${submitLabel}</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
 /* --- Events --- */
 
 function bind(container: HTMLElement): void {
@@ -399,6 +472,85 @@ function bind(container: HTMLElement): void {
   });
   container.querySelector<HTMLButtonElement>(".js-dismiss-success")?.addEventListener("click", () => {
     state.imported = false;
+    redraw(container);
+  });
+
+  // expense category management
+  container.querySelector(".js-settings-category-add")?.addEventListener("click", () => {
+    state.categoryForm = { mode: "add" };
+    state.categoryFormValues = {};
+    redraw(container);
+  });
+  container.querySelector(".js-settings-category-cancel")?.addEventListener("click", () => {
+    state.categoryForm = null;
+    state.categoryFormValues = {};
+    redraw(container);
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-settings-category-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.categoryId;
+      if (!id) return;
+      const category = store.get().expenseCategories.find((c) => c.id === id);
+      if (!category) return;
+      state.categoryForm = { mode: "edit", id };
+      state.categoryFormValues = { name: category.name };
+      redraw(container);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-settings-category-delete").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.categoryId;
+      if (!id) return;
+      if (!window.confirm("آیا از حذف این دسته‌بندی مطمئن هستید؟")) return;
+      store.update((draft) => {
+        draft.expenseCategories = draft.expenseCategories.filter((c) => c.id !== id);
+        for (const key of OTHER_EXPENSE_KEYS) {
+          const arr = (draft as unknown as Record<string, unknown>)[key];
+          if (!Array.isArray(arr)) continue;
+          for (const rec of arr as any[]) {
+            if (rec?.categoryId === id) rec.categoryId = null;
+          }
+        }
+      });
+      redraw(container);
+    });
+  });
+  const categoryForm = container.querySelector<HTMLFormElement>("#settings-category-form");
+  categoryForm?.addEventListener("input", (event) => {
+    const target = event.target as HTMLInputElement | null;
+    if (!target || !target.name) return;
+    state.categoryFormValues[target.name] = target.value;
+  });
+  categoryForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const fd = new FormData(categoryForm);
+    const name = String(fd.get("name") ?? "").trim();
+    if (!name) {
+      const el = container.querySelector<HTMLElement>("#settings-category-error-name");
+      if (el) { el.textContent = "نام را وارد کنید."; el.hidden = false; }
+      return;
+    }
+    const editingId = state.categoryForm?.mode === "edit" ? state.categoryForm.id : null;
+    if (editingId) {
+      store.update((draft) => {
+        const cat = draft.expenseCategories.find((c) => c.id === editingId);
+        if (cat) {
+          cat.name = name;
+          cat.updatedAt = new Date().toISOString();
+        }
+      });
+    } else {
+      const existing = store.get().expenseCategories.find((c) => c.name === name);
+      if (!existing) {
+        const now = new Date().toISOString();
+        const category = { id: createId(), name, isDefault: false, createdAt: now, updatedAt: now };
+        store.update((draft) => {
+          draft.expenseCategories.push(category);
+        });
+      }
+    }
+    state.categoryForm = null;
+    state.categoryFormValues = {};
     redraw(container);
   });
 }

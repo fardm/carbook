@@ -133,7 +133,6 @@ export interface RepairRecord {
 export interface ExpenseCategory {
   id: string;
   name: string;
-  icon: string;
   /** True for the three seeded defaults; defaults cannot be edited/deleted. */
   isDefault: boolean;
   createdAt: string;
