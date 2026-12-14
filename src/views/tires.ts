@@ -453,7 +453,7 @@ function tireSlotHtml(
       data-id="${escHtml(tire.id)}" aria-label="${label} — ${escHtml(name)}">
       <span class="tire-slot__position">${label}</span>
       <span class="tire-slot__brand">${escHtml(name)}</span>
-      <span class="tire-slot__age">${t("tires.age")}: ${ageText}</span>
+      <span class="tire-slot__age">${ageText}</span>
       <span class="tire-slot__mileage">${faNum(calc.kilometersUsed)} ${t(
         "tires.kmUnit",
       )}</span>
