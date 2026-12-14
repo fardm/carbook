@@ -333,3 +333,19 @@ create index if not exists tire_events_user_id_idx         on public.tire_events
 create index if not exists tire_events_vehicle_id_idx      on public.tire_events (vehicle_id);
 create index if not exists tire_event_items_event_idx      on public.tire_event_items (tire_event_id);
 create index if not exists tire_event_items_tire_idx       on public.tire_event_items (tire_id);
+
+-- Expense categories
+create table if not exists public.expense_categories (
+  id          uuid primary key,
+  user_id     uuid not null references auth.users (id) on delete cascade,
+  name        text not null,
+  icon        text not null default 'shapes',
+  is_default  boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+alter table public.expense_categories enable row level security;
+alter table public.expense_categories force row level security;
+create unique index if not exists expense_categories_user_name_unique on public.expense_categories (user_id, name);
+
+alter table public.expenses add column if not exists category_id uuid references public.expense_categories (id) on delete set null;

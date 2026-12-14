@@ -25,6 +25,7 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
   const repairIds = new Map<string, string>();
   const repairRecordIds = new Map<string, string>();
   const expenseIds = new Map<string, string>();
+  const expenseCategoryIds = new Map<string, string>();
 
   const remap = (map: Map<string, string>, id: string): string => {
     if (id === "") return id;
@@ -98,31 +99,41 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
     })),
     otherExpenses: dataset.otherExpenses.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
     })),
     expenseHistory: dataset.expenseHistory.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
     })),
     otherExpenseHistory: dataset.otherExpenseHistory.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
     })),
     customExpenses: dataset.customExpenses.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
     })),
     manualExpenses: dataset.manualExpenses.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
+      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+    })),
+    expenseCategories: dataset.expenseCategories.map((category) => ({
+      ...category,
+      id: remap(expenseCategoryIds, category.id),
     })),
   };
 }

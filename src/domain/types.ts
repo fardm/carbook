@@ -129,6 +129,17 @@ export interface RepairRecord {
   createdAt: string; // ISO datetime
 }
 
+/** A user-defined expense category (دسته‌بندی هزینه). */
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+  icon: string;
+  /** True for the three seeded defaults; defaults cannot be edited/deleted. */
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** A standalone "other" expense entry (هزینهٔ سایر). */
 export interface OtherExpense {
   id: string;
@@ -142,6 +153,8 @@ export interface OtherExpense {
   description?: string;
   /** "yyyy-mm-dd". */
   date: string;
+  /** Optional expense category id (null = uncategorized). */
+  categoryId: string | null;
   createdAt: string; // ISO datetime
   updatedAt: string; // ISO datetime
 }
@@ -270,6 +283,8 @@ export interface Dataset {
 
   /** Standalone "other" expenses (هزینهٔ سایر). Aliases kept for compatibility. */
   expenses: OtherExpense[];
+  /** User-defined expense categories (دسته‌بندی هزینه). */
+  expenseCategories: ExpenseCategory[];
   otherExpenses: OtherExpense[];
   expenseHistory: OtherExpense[];
   otherExpenseHistory: OtherExpense[];

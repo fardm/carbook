@@ -14,6 +14,7 @@ import type {
   Repair,
   RepairRecord,
   OtherExpense,
+  ExpenseCategory,
 } from "../domain/types";
 
 /**
@@ -47,6 +48,7 @@ export const CLOUD_TABLES = {
   repairs: "repairs",
   repairHistory: "repair_history",
   expenses: "expenses",
+  expenseCategories: "expense_categories",
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -185,6 +187,17 @@ export interface OtherExpenseRow {
   amount: number;
   notes: string;
   date: string;
+  category_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExpenseCategoryRow {
+  id: string;
+  user_id: string;
+  name: string;
+  icon: string;
+  is_default: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -449,12 +462,25 @@ export function datasetToExpenseRows(dataset: Dataset, userId: string): OtherExp
         amount: e.amount,
         notes: e.notes ?? e.description ?? "",
         date: e.date,
+        category_id: e.categoryId ? toUuid(e.categoryId, userId) : null,
         created_at: e.createdAt,
         updated_at: e.updatedAt,
       });
     }
   }
   return rows;
+}
+
+export function datasetToExpenseCategoryRows(dataset: Dataset, userId: string): ExpenseCategoryRow[] {
+  return dataset.expenseCategories.map((category) => ({
+    id: toUuid(category.id, userId),
+    user_id: userId,
+    name: category.name,
+    icon: category.icon,
+    is_default: category.isDefault,
+    created_at: category.createdAt,
+    updated_at: category.updatedAt,
+  }));
 }
 
 export function datasetToSettingsRow(dataset: Dataset, userId: string): SettingsRow {
@@ -491,6 +517,7 @@ export function rowsToDataset(
   repairs: RepairRow[] = [],
   repairHistory: RepairRecordRow[] = [],
   expenses: OtherExpenseRow[] = [],
+  expenseCategories: ExpenseCategoryRow[] = [],
 ): Dataset {
   const base: Dataset = {
     version: CURRENT_VERSION,
@@ -506,6 +533,7 @@ export function rowsToDataset(
     repairs: repairs.map(rowToRepair),
     repairHistory: repairHistory.map(rowToRepairRecord),
     expenses: expenses.map(rowToOtherExpense),
+    expenseCategories: expenseCategories.map(rowToExpenseCategory),
     otherExpenses: expenses.map(rowToOtherExpense),
     expenseHistory: expenses.map(rowToOtherExpense),
     otherExpenseHistory: expenses.map(rowToOtherExpense),
@@ -660,6 +688,18 @@ function rowToOtherExpense(row: OtherExpenseRow): OtherExpense {
     notes,
     description: notes,
     date: row.date,
+    categoryId: row.category_id ? row.category_id.toLowerCase() : null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function rowToExpenseCategory(row: ExpenseCategoryRow): ExpenseCategory {
+  return {
+    id: row.id.toLowerCase(),
+    name: row.name,
+    icon: row.icon,
+    isDefault: row.is_default,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

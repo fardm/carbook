@@ -620,6 +620,7 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
     otherExpenseHistory: mergedExpenses,
     customExpenses: mergedExpenses,
     manualExpenses: mergedExpenses,
+    expenseCategories: (Array.isArray(raw.expenseCategories) ? raw.expenseCategories : []) as Dataset["expenseCategories"],
     tireEventItems: (raw.tireEventItems as Dataset["tireEventItems"]).map((item) => ({
       ...item,
       newStatus:

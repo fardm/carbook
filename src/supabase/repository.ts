@@ -14,6 +14,7 @@ import {
   datasetToRepairRows,
   datasetToRepairRecordRows,
   datasetToExpenseRows,
+  datasetToExpenseCategoryRows,
   datasetToVehicleRows,
   rowsToDataset,
   type MaintenanceItemRow,
@@ -26,6 +27,7 @@ import {
   type RepairRow,
   type RepairRecordRow,
   type OtherExpenseRow,
+  type ExpenseCategoryRow,
   type VehicleRow,
 } from "./cloud-dataset";
 
@@ -51,7 +53,7 @@ export class SupabaseRepository implements AsyncRepository {
    * misconfiguration) throws so the caller can decide — silently returning
    * defaults would risk OVERWRITING cloud data with an empty dataset. */
   async load(): Promise<Dataset> {
-    const [vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems, repairs, repairHistory, expenses] =
+    const [vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems, repairs, repairHistory, expenses, expenseCategories] =
       await Promise.all([
         this.select<VehicleRow>(CLOUD_TABLES.vehicles),
         this.select<MaintenanceItemRow>(CLOUD_TABLES.maintenanceItems),
@@ -64,6 +66,7 @@ export class SupabaseRepository implements AsyncRepository {
         this.select<RepairRow>(CLOUD_TABLES.repairs),
         this.select<RepairRecordRow>(CLOUD_TABLES.repairHistory),
         this.select<OtherExpenseRow>(CLOUD_TABLES.expenses),
+        this.select<ExpenseCategoryRow>(CLOUD_TABLES.expenseCategories),
       ]);
     if (this.isEmptyCloud(vehicles, items, records, reminders, settings, tires, tireEvents, tireEventItems, repairs, repairHistory, expenses)) {
       // Empty account: return the default dataset. Settings will be
@@ -85,6 +88,7 @@ export class SupabaseRepository implements AsyncRepository {
       repairs,
       repairHistory,
       expenses,
+      expenseCategories,
     );
   }
 
@@ -100,6 +104,7 @@ export class SupabaseRepository implements AsyncRepository {
     await this.saveTires(stamp);
     await this.saveRepairs(stamp);
     await this.saveExpenses(stamp);
+    await this.saveExpenseCategories(stamp);
   }
 
   /** Deletes ALL of the user's rows (used by account deletion flows and
@@ -110,6 +115,7 @@ export class SupabaseRepository implements AsyncRepository {
     await this.deleteFrom(CLOUD_TABLES.tires);
     await this.deleteFrom(CLOUD_TABLES.repairHistory);
     await this.deleteFrom(CLOUD_TABLES.repairs);
+    await this.deleteFrom(CLOUD_TABLES.expenseCategories);
     await this.deleteFrom(CLOUD_TABLES.expenses);
     await this.deleteFrom(CLOUD_TABLES.serviceHistory);
     await this.deleteFrom(CLOUD_TABLES.maintenanceItems);
@@ -249,6 +255,12 @@ export class SupabaseRepository implements AsyncRepository {
     const rows = datasetToExpenseRows(dataset, this.userId);
     if (rows.length > 0) await this.upsert(CLOUD_TABLES.expenses, rows);
     await this.deleteMissing(CLOUD_TABLES.expenses, rows.map((r) => r.id));
+  }
+
+  private async saveExpenseCategories(dataset: Dataset): Promise<void> {
+    const rows = datasetToExpenseCategoryRows(dataset, this.userId);
+    if (rows.length > 0) await this.upsert(CLOUD_TABLES.expenseCategories, rows);
+    await this.deleteMissing(CLOUD_TABLES.expenseCategories, rows.map((r) => r.id));
   }
 
   private async saveSettings(dataset: Dataset): Promise<void> {

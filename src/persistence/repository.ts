@@ -415,6 +415,7 @@ function normalize(raw: Record<string, unknown>): Dataset {
     repairs: normalizeRepairs(raw.repairs),
     repairHistory: normalizeRepairHistory(raw.repairHistory),
     expenses: normalizeOtherExpenses(raw.expenses, raw.otherExpenses, raw.expenseHistory, raw.otherExpenseHistory, raw.customExpenses, raw.manualExpenses),
+    expenseCategories: normalizeExpenseCategories(raw.expenseCategories),
     otherExpenses: [],
     expenseHistory: [],
     otherExpenseHistory: [],
@@ -677,6 +678,27 @@ function warnInvalid(reason: string): void {
 }
 const MOVED_REPAIR_CATALOG_IDS = new Set(["radiator", "clutchDisc", "exhaust", "simClaj"]);
 
+function normalizeExpenseCategories(rows: unknown): Dataset["expenseCategories"] {
+  if (!Array.isArray(rows)) return [];
+  const seen = new Set<string>();
+  const out: Dataset["expenseCategories"] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    let id = typeof row.id === "string" && row.id !== "" ? row.id : createId();
+    if (seen.has(id)) id = createId();
+    seen.add(id);
+    out.push({
+      id,
+      name: typeof row.name === "string" && row.name !== "" ? row.name : "دسته‌بندی",
+      icon: typeof row.icon === "string" && row.icon !== "" ? row.icon : "shapes",
+      isDefault: row.isDefault === true,
+      createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
+      updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
 function normalizeOtherExpenses(...groups: unknown[]): Dataset["expenses"] {
   const seen = new Set<string>();
   const out: Dataset["expenses"] = [];
@@ -699,6 +721,7 @@ function normalizeOtherExpenses(...groups: unknown[]): Dataset["expenses"] {
         notes,
         description,
         date: typeof row.date === "string" && row.date !== "" ? row.date : new Date().toISOString().slice(0, 10),
+        categoryId: typeof row.categoryId === "string" && row.categoryId !== "" ? row.categoryId : null,
         createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
         updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : new Date().toISOString(),
       });

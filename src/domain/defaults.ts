@@ -41,6 +41,7 @@ export function defaultDataset(): Dataset {
     tireEvents: [],
     tireEventItems: [],
     expenses: [],
+    expenseCategories: [],
     otherExpenses: [],
     expenseHistory: [],
     otherExpenseHistory: [],
