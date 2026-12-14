@@ -5,7 +5,6 @@ import type {
   Tire,
   TireCondition,
   TireEvent,
-  TireEventItem,
   TirePosition,
   TireReplacement,
   TireCalculation,
@@ -15,7 +14,6 @@ import {
   AXLE_POSITIONS,
   DEFAULT_TIRE_LIFESPAN_KM,
   getTirePositionDisplayName,
-  positionChangeLabel,
   tireDisplayCode,
   tireProductionDate,
   type TireAxle,
@@ -25,7 +23,6 @@ import {
   createTire,
   createTirePair,
   deactivateVehicleTire,
-  getEventTires,
   getInactiveTiresForVehicle,
   getTireReminder,
   getVehicleTireHistory,
@@ -115,11 +112,6 @@ const HEALTH_LABELS: Record<TireCalculation["healthStatus"], MessageKey> = {
   due_soon: "tires.dueSoon",
   due: "tires.due",
   overdue: "tires.overdue",
-};
-
-const STATUS_LABELS: Record<Tire["status"], MessageKey> = {
-  active: "tires.statusActive",
-  inactive: "tires.statusInactive",
 };
 
 const CONDITION_LABELS: Record<TireCondition, MessageKey> = {
@@ -487,48 +479,19 @@ function setHistoryHtml(vehicleId: string): string {
   return `<ul class="tire-history">${events.map(eventCardHtml).join("")}</ul>`;
 }
 
+/**
+ * One history row: only the event type and its date. The detailed list
+ * (tires, positions, odometer, notes, cost) is deliberately left out.
+ */
 function eventCardHtml(event: TireEvent): string {
-  const dataset = store.get();
-  const items = getEventTires(event);
-  const rows = items
-    .map(({ item, tire }) => {
-      const name = tire
-        ? `${escHtml(tire.brand)}${tire.model ? ` ${escHtml(tire.model)}` : ""}`
-        : "—";
-      const id = escHtml(item.tireId);
-      const change =
-        item.fromPosition || item.toPosition
-          ? positionChangeLabel(item.fromPosition, item.toPosition)
-          : "";
-      const status = item.newStatus
-        ? ` — ${t(STATUS_LABELS[item.newStatus])}`
-        : "";
-      const newTire = item.newTireId
-        ? ` — ${t("tires.eventReplacement")} ${escHtml(item.newTireId)}`
-        : "";
-      return `<li class="tire-history__tire">${name} <span class="tire-muted">${id}</span>${
-        change ? ` — ${change}` : ""
-      }${status}${newTire}</li>`;
-    })
-    .join("");
   return `
     <li class="tire-history__event card">
       <div class="tire-history__head">
         <span class="tire-event-chip tire-event-chip--${event.eventType}">
           ${t(EVENT_LABELS[event.eventType])}
         </span>
-        <span class="tire-muted">${formatDate(event.eventDate)}</span>
-        <span class="tire-muted">${faNum(event.odometerAtEvent)} ${t("tires.kmUnit")}</span>
+        <span class="tire-muted tire-history__date">${formatDate(event.eventDate)}</span>
       </div>
-      ${event.notes ? `<p class="tire-history__notes">${escHtml(event.notes)}</p>` : ""}
-      <ul class="tire-history__tires">${rows}</ul>
-      ${
-        event.totalCost != null
-          ? `<p class="tire-muted">${t("tires.price")}: ${faNum(event.totalCost)} ${currencyLabel(
-              dataset.settings.currency,
-            )}</p>`
-          : ""
-      }
     </li>
   `;
 }
@@ -609,9 +572,6 @@ function tireDetailHtml(tireId: string): string {
               calc.healthStatus,
             )}" style="width: ${calc.healthPercentage}%"></div>
           </div>
-          <div class="status-card__secondary">${faNum(calc.kilometersUsed)} ${t(
-            "tires.kmUnit",
-          )} ${t("tires.usage")}</div>
         </article>
         <article class="status-card">
           <span class="status-card__icon" data-icon="gauge" aria-hidden="true"></span>
@@ -688,7 +648,7 @@ function tireDetailHtml(tireId: string): string {
       history.length === 0
         ? `<p class="tire-muted">${t("tires.noHistory")}</p>`
         : `<ul class="tire-history">${history
-            .map(({ event, item }) => tireHistoryRowHtml(event, item))
+            .map(({ event }) => eventCardHtml(event))
             .join("")}</ul>`,
     )}
   `;
@@ -709,26 +669,6 @@ function healthBand(
 
 function infoRow(labelKey: MessageKey, value: string): string {
   return `<div class="info-list__row"><dt>${t(labelKey)}</dt><dd>${value}</dd></div>`;
-}
-
-function tireHistoryRowHtml(event: TireEvent, item: TireEventItem): string {
-  return `
-    <li class="tire-history__event card">
-      <div class="tire-history__head">
-        <span class="tire-event-chip tire-event-chip--${event.eventType}">${t(
-          EVENT_LABELS[event.eventType],
-        )}</span>
-        <span class="tire-muted">${formatDate(event.eventDate)}</span>
-        <span class="tire-muted">${faNum(event.odometerAtEvent)} ${t("tires.kmUnit")}</span>
-      </div>
-      ${event.notes ? `<p class="tire-history__notes">${escHtml(event.notes)}</p>` : ""}
-      <p class="tire-muted">${
-        item.fromPosition || item.toPosition
-          ? positionChangeLabel(item.fromPosition, item.toPosition)
-          : ""
-      }${item.newStatus ? ` — ${t(STATUS_LABELS[item.newStatus])}` : ""}</p>
-    </li>
-  `;
 }
 
 /* ------------------------------------------------------------------------- */

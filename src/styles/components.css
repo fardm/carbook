@@ -3905,6 +3905,12 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
   gap: var(--md-space-2);
 }
 
+/* Simple history rows: the date sits on the opposite edge of the chip. */
+.tire-history__date {
+  margin-inline-start: auto;
+  font-size: var(--md-typescale-body-small);
+}
+
 .tire-history__notes {
   margin: var(--md-space-2) 0 0;
 }
