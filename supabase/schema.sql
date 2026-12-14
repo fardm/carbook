@@ -98,8 +98,6 @@ create table if not exists public.repair_history (
   odometer   numeric,
   cost       numeric,
   notes      text not null default '',
-  parts      text,
-  shop       text,
   created_at timestamptz not null default now()
 );
 

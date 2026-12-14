@@ -1,9 +1,12 @@
-import { REPAIR_CATALOG, catalogEntry, serviceName } from "../catalog";
+import { CATALOG, REPAIR_CATALOG, catalogEntry, serviceName } from "../catalog";
+import { resolveRepairIcon } from "../domain/repair-icon";
 import { createId } from "../domain/ids";
 import type { Repair, RepairRecord } from "../domain/types";
 import { t } from "../i18n";
 import { store } from "../state/store";
-import { dateFieldHtml } from "../ui/date-field";
+import { bindDateFields, dateFieldHtml } from "../ui/date-field";
+import { validateServiceRecordEntry } from "../domain/records";
+import { toLatinDigits } from "../ui/format";
 import { currencyLabel } from "../ui/currency";
 import { escHtml } from "../ui/escape";
 import { alignFabBar } from "../ui/fab";
@@ -11,6 +14,16 @@ import { faNum, formatDate } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
 import { applyIcons } from "../ui/icons";
 import { repairDetailHash, repairIdFromHash } from "../ui/router";
+
+type SortMode =
+  | "healthBest"
+  | "healthWorst"
+  | "dueDateNearest"
+  | "dueDateFarthest"
+  | "remainingKmLeast"
+  | "remainingKmMost"
+  | "serviceDateNewest"
+  | "serviceDateOldest";
 
 interface RepairsViewState {
   selectedVehicleId: string | null;
@@ -24,6 +37,9 @@ interface RepairsViewState {
   recordDeleteConfirm: { recordId: string } | null;
   deleteConfirmId: string | null;
   vehicleMenuOpen: boolean;
+  sortMode: SortMode;
+  sortMenuOpen: boolean;
+  detailMenuOpen: boolean;
 }
 
 const state: RepairsViewState = {
@@ -38,6 +54,9 @@ const state: RepairsViewState = {
   recordDeleteConfirm: null,
   deleteConfirmId: null,
   vehicleMenuOpen: false,
+  sortMode: "serviceDateNewest",
+  sortMenuOpen: false,
+  detailMenuOpen: false,
 };
 
 function fieldValue(field: string, fallback: string = ""): string {
@@ -61,12 +80,15 @@ function closeModals(): void {
 export function renderRepairs(container: HTMLElement): () => void {
   closeModals();
   state.vehicleMenuOpen = false;
+  state.sortMenuOpen = false;
+  state.detailMenuOpen = false;
   const draw = (): void => {
     activeContainer = container;
     container.innerHTML = repairsViewHtml();
     bind(container);
     applyIcons();
     bindFloatingFields(container);
+    bindDateFields(container);
     alignFabBar();
   };
   registerGlobalKeys();
@@ -79,6 +101,7 @@ let activeContainer: HTMLElement | null = null;
 function repairsViewHtml(): string {
   const repairId = repairIdFromHash(window.location.hash);
   const detail = repairId ? repairDetailPageHtml(repairId) : repairsListHtml();
+  const fab = repairId ? detailFabBarHtml(repairId) : listFabBarHtml();
   const overlay = state.pickerOpen
     ? typePickerModalHtml()
     : state.form
@@ -90,7 +113,7 @@ function repairsViewHtml(): string {
           : state.deleteConfirmId
             ? deleteConfirmModalHtml()
             : "";
-  return `<div class="view-stack">${detail}${overlay}</div>`;
+  return `<div class="view-stack view-stack--fab">${detail}${fab}${overlay}</div>`;
 }
 
 function resolveSelectedVehicleId(dataset: ReturnType<typeof store.get>): string | null {
@@ -108,29 +131,25 @@ function repairsListHtml(): string {
   const dataset = store.get();
   const vehicleId = resolveSelectedVehicleId(dataset);
   const repairs = dataset.repairs.filter((r) => r.vehicleId === vehicleId);
+  const sorted = sortedRepairs(repairs, dataset);
   const toolbar = repairsToolbarHtml(dataset, vehicleId);
   const body =
     dataset.vehicles.length === 0
       ? noVehicleHtml()
-      : repairs.length === 0
+      : sorted.length === 0
         ? emptyHtml()
-        : `<div class="services-grid">${repairs.map((r) => repairCardHtml(r)).join("")}</div>`;
+        : `<div class="services-grid">${sorted.map((r) => repairCardHtml(r)).join("")}</div>`;
   return `
     <div class="page-header"><h1 class="view-title">${t("view.repairs.title")}</h1></div>
     <div class="services-toolbar-row">${toolbar}</div>
     ${body}
-    <div class="fab-bar fab-bar--page">
-      <button type="button" class="btn btn--filled js-add-repair" ${dataset.vehicles.length === 0 ? "disabled" : ""}>
-        <span data-icon="plus"></span> ثبت تعمیر جدید
-      </button>
-    </div>
   `;
 }
 
 function repairsToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
   const noVehicles = dataset.vehicles.length === 0;
   const addButton = `<button type="button" class="btn btn--filled js-add-repair services-toolbar__add" ${noVehicles ? "disabled" : ""}><span data-icon="plus"></span> ثبت تعمیر جدید</button>`;
-  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}</div>${addButton}</div>`;
+  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}</div>${addButton}</div>`;
 }
 
 function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
@@ -158,14 +177,198 @@ function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: stri
   `;
 }
 
+/** Sort button + dropdown popover for the repairs list (mirrors services). */
+function sortMenuHtml(disabled = false): string {
+  type Group = { labelKey: string; options: Array<{ mode: SortMode; labelKey: string }> };
+  const groups: Group[] = [
+    { labelKey: "سلامت", options: [
+      { mode: "healthBest", labelKey: "سالم‌ترین" },
+      { mode: "healthWorst", labelKey: "ناسالم‌ترین" },
+    ]},
+    { labelKey: "موعد", options: [
+      { mode: "dueDateNearest", labelKey: "نزدیک‌ترین" },
+      { mode: "dueDateFarthest", labelKey: "دورترین" },
+    ]},
+    { labelKey: "کیلومتر", options: [
+      { mode: "remainingKmLeast", labelKey: "کمترین" },
+      { mode: "remainingKmMost", labelKey: "بیشترین" },
+    ]},
+    { labelKey: "تاریخ تعمیر", options: [
+      { mode: "serviceDateNewest", labelKey: "جدیدترین" },
+      { mode: "serviceDateOldest", labelKey: "قدیمی‌ترین" },
+    ]},
+  ];
+  const groupItems = groups.map((group, gi) => `
+    <div class="sort-menu__group-label">${group.labelKey}</div>
+    ${group.options.map((opt) => `
+      <button type="button" class="card-menu__item js-sort-option" data-sort="${opt.mode}"
+        aria-pressed="${state.sortMode === opt.mode}">
+        ${opt.labelKey}
+        ${state.sortMode === opt.mode ? `<span class="card-menu__check" aria-hidden="true" data-icon="circle-check"></span>` : ""}
+      </button>`).join("")}
+    ${gi < groups.length - 1 ? `<div class="card-menu__divider"></div>` : ""}`).join("");
+  return `
+    <div class="sort-menu${state.sortMenuOpen ? " sort-menu--open" : ""}">
+      ${state.sortMenuOpen ? `<div class="card-menu__backdrop js-sort-menu-close"></div>` : ""}
+      <button type="button" class="btn btn--secondary sort-menu__trigger js-sort-menu-toggle"
+        aria-haspopup="true" aria-expanded="${state.sortMenuOpen}"
+        aria-label="مرتب‌سازی"
+        ${disabled ? "disabled" : ""}>
+        <span data-icon="arrow-up-down" aria-hidden="true"></span>
+        مرتب‌سازی
+      </button>
+      ${state.sortMenuOpen
+        ? `<div class="card-menu__popover sort-menu__popover" role="menu">${groupItems}</div>`
+        : ""}
+    </div>
+  `;
+}
+
+function sortedRepairs(repairs: Repair[], dataset: ReturnType<typeof store.get>): Repair[] {
+  const lastDate = (repair: Repair): string | null => {
+    const records = dataset.repairHistory.filter((r) => r.repairId === repair.id);
+    if (records.length === 0) return null;
+    return records.map((r) => r.date).sort().reverse()[0];
+  };
+  const lastOdo = (repair: Repair): number | null => {
+    const records = dataset.repairHistory.filter((r) => r.repairId === repair.id);
+    if (records.length === 0) return null;
+    const sorted = records.map((r) => r.date).sort().reverse();
+    const latest = records.find((r) => r.date === sorted[0]);
+    return latest?.odometer ?? null;
+  };
+  const nameAsc = (a: Repair, b: Repair) => a.name.localeCompare(b.name, "fa");
+  const arr = [...repairs];
+  switch (state.sortMode) {
+    case "healthBest":
+    case "serviceDateNewest":
+      return arr.sort((a, b) => {
+        const dA = lastDate(a);
+        const dB = lastDate(b);
+        if (dA === null && dB === null) return nameAsc(a, b);
+        if (dA === null) return 1;
+        if (dB === null) return -1;
+        return dA > dB ? -1 : dA < dB ? 1 : nameAsc(a, b);
+      });
+    case "healthWorst":
+    case "serviceDateOldest":
+      return arr.sort((a, b) => {
+        const dA = lastDate(a);
+        const dB = lastDate(b);
+        if (dA === null && dB === null) return nameAsc(a, b);
+        if (dA === null) return 1;
+        if (dB === null) return -1;
+        return dA < dB ? -1 : dA > dB ? 1 : nameAsc(a, b);
+      });
+    case "dueDateNearest":
+      return arr.sort((a, b) => {
+        const dA = lastDate(a);
+        const dB = lastDate(b);
+        if (dA === null && dB === null) return nameAsc(a, b);
+        if (dA === null) return 1;
+        if (dB === null) return -1;
+        return dA < dB ? -1 : dA > dB ? 1 : nameAsc(a, b);
+      });
+    case "dueDateFarthest":
+      return arr.sort((a, b) => {
+        const dA = lastDate(a);
+        const dB = lastDate(b);
+        if (dA === null && dB === null) return nameAsc(a, b);
+        if (dA === null) return 1;
+        if (dB === null) return -1;
+        return dA > dB ? -1 : dA < dB ? 1 : nameAsc(a, b);
+      });
+    case "remainingKmLeast":
+      return arr.sort((a, b) => {
+        const kA = lastOdo(a) ?? Infinity;
+        const kB = lastOdo(b) ?? Infinity;
+        return kA !== kB ? kA - kB : nameAsc(a, b);
+      });
+    case "remainingKmMost":
+      return arr.sort((a, b) => {
+        const kA = lastOdo(a) ?? -Infinity;
+        const kB = lastOdo(b) ?? -Infinity;
+        return kA !== kB ? kB - kA : nameAsc(a, b);
+      });
+  }
+}
+
+function listFabBarHtml(): string {
+  const dataset = store.get();
+  const disabled = dataset.vehicles.length === 0;
+  return `
+    <div class="fab-bar fab-bar--page">
+      <button type="button" class="btn btn--filled js-add-repair" ${disabled ? "disabled" : ""}>
+        <span data-icon="plus"></span> ثبت تعمیر جدید
+      </button>
+    </div>
+  `;
+}
+
+function detailFabBarHtml(repairId: string): string {
+  const dataset = store.get();
+  const repair = dataset.repairs.find((r) => r.id === repairId);
+  if (!repair) return "";
+  const open = state.detailMenuOpen;
+  return `
+    <div class="fab-bar fab-bar--detail">
+      <div class="fab-menu fab-menu--up${open ? " fab-menu--open" : ""}">
+        ${repairDetailOperationsMenuHtml(repairId, open)}
+      </div>
+    </div>
+  `;
+}
+
+function repairDetailOperationsMenuHtml(repairId: string, open: boolean): string {
+  return `
+    <div class="card-menu__backdrop js-detail-menu-close"></div>
+    <div class="fab-menu__actions" role="menu" aria-label="عملیات">
+      <button type="button" class="card-menu__item card-menu__item--danger fab-menu__action js-arm-delete-repair" role="menuitem" data-repair-id="${escHtml(repairId)}" style="--fab-stagger: 2">
+        <span data-icon="trash-2" aria-hidden="true"></span> حذف
+      </button>
+      <button type="button" class="card-menu__item fab-menu__action js-edit-repair" role="menuitem" data-repair-id="${escHtml(repairId)}" style="--fab-stagger: 1">
+        <span data-icon="pencil" aria-hidden="true"></span> ویرایش
+      </button>
+      <button type="button" class="card-menu__item fab-menu__action js-add-repair-record" role="menuitem" data-repair-id="${escHtml(repairId)}" style="--fab-stagger: 0">
+        <span data-icon="refresh-cw" aria-hidden="true"></span> ثبت تعمیر
+      </button>
+    </div>
+    <button type="button" class="btn btn--filled fab-menu__toggle js-detail-menu-toggle" aria-haspopup="menu" aria-expanded="${open}" aria-label="عملیات">
+      <span class="fab-menu__toggle-icon" aria-hidden="true">
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--open" data-icon="x"></span>
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--closed" data-icon="settings-2"></span>
+      </span>
+      عملیات
+    </button>
+  `;
+}
+
 function repairCardHtml(repair: Repair): string {
+  const dataset = store.get();
+  const records = dataset.repairHistory.filter((r) => r.repairId === repair.id).sort((a, b) => (b.date > a.date ? 1 : -1));
+  const last = records[0] ?? null;
+  const notRecorded = t("maintenance.detail.notRecorded");
+  const dateValue = last ? escHtml(formatDate(last.date)) : notRecorded;
+  const kmValue = last && last.odometer != null ? `${faNum(last.odometer)} ${t("common.kmUnit")}` : notRecorded;
   return `
     <article class="card service-card">
       <a class="service-card__link" href="${repairDetailHash(repair.id)}">
         <div class="service-card__head">
-          <span class="service-card__icon" data-icon="${repair.icon}"></span>
+          <span class="service-card__icon" data-icon="${resolveRepairIcon(repair)}"></span>
           <div class="service-card__info">
             <div class="service-card__name">${escHtml(repair.name)}</div>
+          </div>
+        </div>
+        <div class="service-card__body">
+          <div class="service-card__detail">
+            <div class="metric service-card__last">
+              <span data-icon="calendar"></span>
+              ${dateValue}
+            </div>
+            <div class="metric service-card__last">
+              <span data-icon="gauge"></span>
+              ${kmValue}
+            </div>
           </div>
         </div>
       </a>
@@ -189,32 +392,31 @@ function repairDetailPageHtml(repairId: string): string {
   }
   const records = dataset.repairHistory.filter((r) => r.repairId === repairId).sort((a, b) => (b.date > a.date ? 1 : -1));
   const last = records[0] ?? null;
+  const open = state.detailMenuOpen;
   const backLink = `<a class="btn btn--text detail-back" href="${back}"><span data-icon="arrow-right" aria-hidden="true"></span><span>بازگشت به تعمیرات</span></a>`;
   return `
-    <div class="detail-topbar">${backLink}</div>
+    <div class="detail-topbar">
+      ${backLink}
+      <div class="fab-menu fab-menu--topbar${open ? " fab-menu--open" : ""}">
+        ${repairDetailOperationsMenuHtml(repair.id, open)}
+      </div>
+    </div>
     <section class="card service-detail-card">
       <div class="service-detail-card__sections">
         <section class="service-detail-card__header">
           <div class="service-detail-card__header-row">
             <div class="service-info">
-              <span class="service-info__icon" data-icon="${repair.icon}"></span>
+              <span class="service-info__icon" data-icon="${resolveRepairIcon(repair)}"></span>
               <div class="service-info__main">
                 <div class="service-info__name">${escHtml(repair.name)}</div>
                 ${last ? `<div class="service-info__lifetime">آخرین تعمیر: ${escHtml(formatDate(last.date))} — ${faNum(last.odometer ?? 0)} کیلومتر</div>` : ""}
               </div>
             </div>
-            <div>
-              <button type="button" class="btn btn--text js-edit-repair" data-repair-id="${escHtml(repair.id)}">ویرایش</button>
-              <button type="button" class="btn btn--text js-arm-delete-repair" data-repair-id="${escHtml(repair.id)}">حذف</button>
-            </div>
           </div>
         </section>
         ${last ? lastRepairHtml(last) : ""}
         <section class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <h2 class="card__title">سوابق تعمیر</h2>
-            <button type="button" class="btn btn--filled js-add-repair-record" data-repair-id="${escHtml(repair.id)}">ثبت تعمیر جدید</button>
-          </div>
+          <h2 class="card__title">سوابق تعمیر</h2>
           ${records.length === 0 ? `<p class="empty-note">سابقه‌ای ثبت نشده است.</p>` : records.map((r) => recordRowHtml(r)).join("")}
         </section>
       </div>
@@ -223,22 +425,26 @@ function repairDetailPageHtml(repairId: string): string {
 }
 
 function lastRepairHtml(record: RepairRecord): string {
-  const parts = [record.cost != null ? `هزینه: ${faNum(record.cost)} ${currencyLabel(store.get().settings.currency)}` : null, record.parts ? `قطعات: ${escHtml(record.parts)}` : null, record.shop ? `تعمیرگاه: ${escHtml(record.shop)}` : null, record.notes ? `توضیحات: ${escHtml(record.notes)}` : null].filter(Boolean);
+  const parts = [record.cost != null ? `هزینه: ${faNum(record.cost)} ${currencyLabel(store.get().settings.currency)}` : null, record.notes ? `توضیحات: ${escHtml(record.notes)}` : null].filter(Boolean);
   if (parts.length === 0) return "";
   return `<section class="card"><h2 class="card__title">آخرین تعمیر</h2><ul class="item-list">${parts.map((p) => `<li class="item-list__row">${p}</li>`).join("")}</ul></section>`;
 }
 
 function recordRowHtml(record: RepairRecord): string {
+  const currency = currencyLabel(store.get().settings.currency);
   return `
-    <div class="item-list__row" style="display:flex;justify-content:space-between;align-items:center;">
-      <div>
-        <div class="item-list__name">${escHtml(formatDate(record.date))}</div>
-        <div class="item-list__meta">${record.odometer != null ? faNum(record.odometer) + " کیلومتر" : ""} ${record.cost != null ? "— " + faNum(record.cost) : ""}</div>
-        ${record.notes ? `<div class="item-list__meta">${escHtml(record.notes)}</div>` : ""}
-      </div>
-      <div class="item-list__actions">
-        <button type="button" class="btn btn--text js-edit-repair-record" data-record-id="${escHtml(record.id)}">ویرایش</button>
-        <button type="button" class="btn btn--text js-delete-repair-record" data-record-id="${escHtml(record.id)}">حذف</button>
+    <div class="repair-record-row">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;flex:1;">
+          <span class="repair-record-row__date">${escHtml(formatDate(record.date))}</span>
+          <span>${record.odometer != null ? faNum(record.odometer) + " کیلومتر" : "—"}</span>
+          <span>${record.cost != null ? faNum(record.cost) + " " + currency : "—"}</span>
+          <span>${record.notes ? escHtml(record.notes) : "—"}</span>
+        </div>
+        <div class="item-list__actions">
+          <button type="button" class="btn btn--text js-edit-repair-record" data-record-id="${escHtml(record.id)}">ویرایش</button>
+          <button type="button" class="btn btn--text js-delete-repair-record" data-record-id="${escHtml(record.id)}">حذف</button>
+        </div>
       </div>
     </div>
   `;
@@ -288,6 +494,7 @@ function repairFormModalHtml(): string {
   const title = editing ? "ویرایش تعمیر" : "ثبت تعمیر جدید";
   const vehicleId = resolveSelectedVehicleId(dataset);
   const isCustom = form.mode === "edit" ? (repair?.catalogId == null) : form.catalogId == null;
+  const showRecordFields = !editing;
   return `
     <div class="modal-overlay">
       <div class="modal" role="dialog" aria-modal="true">
@@ -297,11 +504,39 @@ function repairFormModalHtml(): string {
           <div class="field">
             <label class="field__label" for="repair-name">عنوان تعمیر</label>
             <input class="field__input" id="repair-name" name="name" type="text" value="${escHtml(fieldValue("name", prefillName))}" placeholder="مثلاً رادیاتور" />
+            <p class="field__error" id="repair-error-name" hidden></p>
           </div>
+
           ${isCustom ? `
           <div class="field">
             <label class="field__label">آیکون</label>
             <button type="button" class="icon-btn js-icon-toggle" aria-haspopup="dialog"><span data-icon="${state.icon}"></span></button>
+          </div>` : ""}
+
+          ${showRecordFields ? `
+          <div class="field">
+            <label class="field__label" for="repair-date">تاریخ انجام</label>
+            ${dateFieldHtml({ fieldId: "repair-date", name: "date", value: fieldValue("date"), label: "تاریخ انجام" })}
+            <p class="field__error" id="repair-error-date" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="repair-odometer">کیلومتر خودرو</label>
+            <div class="affix-field">
+              <input class="field__input affix-field__input" id="repair-odometer" name="odometer" type="number" inputmode="numeric" min="0" value="${escHtml(fieldValue("odometer"))}" />
+              <button type="button" class="affix-field__btn js-use-current-km" ${resolveSelectedVehicleId(store.get()) == null || (store.get().vehicles.find((v) => v.id === resolveSelectedVehicleId(store.get()))?.currentOdometer == null) ? "disabled" : ""} title="کیلومتر فعلی" aria-label="کیلومتر فعلی">
+                <span data-icon="file-input" aria-hidden="true"></span>
+              </button>
+            </div>
+            <p class="field__error" id="repair-error-odometer" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="repair-cost">هزینه</label>
+            <input class="field__input" id="repair-cost" name="cost" type="number" inputmode="decimal" min="0" step="any" value="${escHtml(fieldValue("cost"))}" />
+            <p class="field__error" id="repair-error-cost" hidden></p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="repair-notes">توضیحات تعمیر</label>
+            <textarea class="field__input" id="repair-notes" name="notes">${escHtml(fieldValue("notes"))}</textarea>
           </div>` : ""}
           <div class="form__actions">
             <button type="button" class="btn btn--text js-form-back">بازگشت</button>
@@ -313,9 +548,10 @@ function repairFormModalHtml(): string {
   `;
 }
 
+const REPAIR_SERVICE_ICON_CHOICES: readonly string[] = [...new Set([...CATALOG.map((e) => e.icon), ...REPAIR_CATALOG.map((e) => e.icon)])];
+
 function iconPickerModalHtml(): string {
-  const icons = ["wrench", "radiator", "clutch-disc", "exhaust", "wire", "car-filter", "oil", "battery"];
-  const grid = icons.map((icon) => `<button type="button" class="icon-choice js-form-icon-choice ${state.icon === icon ? "icon-choice--active" : ""}" data-form-icon="${icon}" aria-pressed="${state.icon === icon}"><span data-icon="${icon}"></span></button>`).join("");
+  const grid = REPAIR_SERVICE_ICON_CHOICES.map((icon) => `<button type="button" class="icon-choice js-form-icon-choice ${state.icon === icon ? "icon-choice--active" : ""}" data-form-icon="${icon}" aria-pressed="${state.icon === icon}"><span data-icon="${icon}"></span></button>`).join("");
   return `<div class="modal-overlay" data-overlay="icon-picker"><div class="modal modal--wide modal--scroll" role="dialog" aria-modal="true"><div class="form__title">انتخاب آیکون</div><div class="icon-picker icon-picker--grid">${grid}</div><div class="form__actions"><button type="button" class="btn btn--text js-close-icon-picker">انصراف</button></div></div></div>`;
 }
 
@@ -336,19 +572,16 @@ function recordFormModalHtml(): string {
           </div>
           <div class="field">
             <label class="field__label" for="rr-odometer">کیلومتر</label>
-            <input class="field__input" id="rr-odometer" name="odometer" type="number" inputmode="numeric" min="0" value="${escHtml(fieldValue("odometer", record?.odometer != null ? String(record.odometer) : ""))}" />
+            <div class="affix-field">
+              <input class="field__input affix-field__input" id="rr-odometer" name="odometer" type="number" inputmode="numeric" min="0" value="${escHtml(fieldValue("odometer", record?.odometer != null ? String(record.odometer) : ""))}" />
+              <button type="button" class="affix-field__btn js-use-current-km" data-repair-id="${escHtml(rf.repairId)}" title="کیلومتر فعلی" aria-label="کیلومتر فعلی" ${(() => { const repair = dataset.repairs.find((r) => r.id === rf.repairId); const v = repair ? dataset.vehicles.find((vv) => vv.id === repair.vehicleId) : null; return v?.currentOdometer == null ? "disabled" : ""; })()}>
+                <span data-icon="file-input" aria-hidden="true"></span>
+              </button>
+            </div>
           </div>
           <div class="field">
             <label class="field__label" for="rr-cost">هزینه</label>
             <input class="field__input" id="rr-cost" name="cost" type="number" inputmode="decimal" min="0" value="${escHtml(fieldValue("cost", record?.cost != null ? String(record.cost) : ""))}" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="rr-parts">قطعات تعویض‌شده</label>
-            <input class="field__input" id="rr-parts" name="parts" type="text" value="${escHtml(fieldValue("parts", record?.parts ?? ""))}" />
-          </div>
-          <div class="field">
-            <label class="field__label" for="rr-shop">تعمیرگاه</label>
-            <input class="field__input" id="rr-shop" name="shop" type="text" value="${escHtml(fieldValue("shop", record?.shop ?? ""))}" />
           </div>
           <div class="field">
             <label class="field__label" for="rr-notes">توضیحات</label>
@@ -401,6 +634,56 @@ function bind(container: HTMLElement): void {
       state.selectedVehicleId = btn.dataset.vehicleId ?? null;
       state.vehicleMenuOpen = false;
       rerender();
+    });
+  });
+
+  // sort menu
+  container.querySelector(".js-sort-menu-toggle")?.addEventListener("click", () => {
+    state.sortMenuOpen = !state.sortMenuOpen;
+    rerender();
+  });
+  container.querySelector(".js-sort-menu-close")?.addEventListener("click", () => {
+    state.sortMenuOpen = false;
+    rerender();
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-sort-option").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.sortMode = (btn.dataset.sort as SortMode) ?? state.sortMode;
+      state.sortMenuOpen = false;
+      rerender();
+    });
+  });
+
+  // detail operations menu
+  container.querySelector(".js-detail-menu-toggle")?.addEventListener("click", () => {
+    state.detailMenuOpen = !state.detailMenuOpen;
+    rerender();
+  });
+  container.querySelector(".js-detail-menu-close")?.addEventListener("click", () => {
+    state.detailMenuOpen = false;
+    rerender();
+  });
+
+  // use current km
+  container.querySelectorAll<HTMLButtonElement>(".js-use-current-km").forEach((button) => {
+    button.addEventListener("click", () => {
+      const rid = button.dataset.repairId;
+      let vehicleId: string | null = null;
+      if (rid) {
+        const repair = store.get().repairs.find((r) => r.id === rid);
+        vehicleId = repair?.vehicleId ?? null;
+      } else {
+        vehicleId = resolveSelectedVehicleId(store.get());
+      }
+      const km = vehicleId ? (store.get().vehicles.find((v) => v.id === vehicleId)?.currentOdometer ?? null) : null;
+      if (km == null) return;
+      const input =
+        container.querySelector<HTMLInputElement>("#repair-odometer") ??
+        container.querySelector<HTMLInputElement>("#rr-odometer");
+      if (!input) return;
+      input.value = String(km);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   });
 
@@ -467,39 +750,97 @@ function bind(container: HTMLElement): void {
     const fd = new FormData(repairForm);
     const name = String(fd.get("name") ?? "").trim();
     const vehicleId = String(fd.get("vehicleId") ?? "") || null;
-    if (!name) return;
     const dataset = store.get();
     const form = state.form;
     if (!form) return;
+
     if (form.mode === "edit") {
+      if (!name) return;
       const repair = dataset.repairs.find((r) => r.id === form.repairId);
       if (repair) {
+        const catalogId = repair.catalogId;
+        const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : state.icon;
         store.update((draft) => {
           const r = draft.repairs.find((x) => x.id === form.repairId);
           if (r) {
             r.name = name;
-            r.icon = state.icon;
+            r.icon = icon;
             r.updatedAt = new Date().toISOString();
           }
         });
       }
-    } else {
-      const catalogId = form.catalogId;
-      const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : state.icon;
-      const newRepair: Repair = {
-        id: createId(),
+      state.form = null;
+      state.formValues = {};
+      rerender();
+      return;
+    }
+
+    // Add mode validation
+    if (!name) {
+      const el = container.querySelector<HTMLElement>("#repair-error-name");
+      if (el) { el.textContent = "عنوان تعمیر را وارد کنید."; el.hidden = false; }
+      return;
+    }
+    const date = String(fd.get("date") ?? "").trim();
+    const odometerRaw = String(fd.get("odometer") ?? "").trim();
+    const odometer = odometerRaw === "" ? null : Number(toLatinDigits(odometerRaw));
+    const costRaw = String(fd.get("cost") ?? "").trim();
+    const cost = costRaw === "" ? null : Number(toLatinDigits(costRaw));
+    const notes = String(fd.get("notes") ?? "").trim();
+
+    const today = new Date().toISOString().slice(0, 10);
+    const errors = date === ""
+      ? []
+      : validateServiceRecordEntry({ date, odometer, cost }, { today });
+    if (errors.length > 0) {
+      const map: Record<string, string> = {
+        missingDate: "repair-error-date",
+        invalidDate: "repair-error-date",
+        futureDate: "repair-error-date",
+        invalidOdometer: "repair-error-odometer",
+        invalidCost: "repair-error-cost",
+      };
+      // show first? show all by mapping
+      for (const err of errors) {
+        const id = map[err];
+        const el = id ? container.querySelector<HTMLElement>(`#${id}`) : null;
+        if (el) {
+          el.textContent = err === "missingDate" ? "تاریخ را وارد کنید." : err === "invalidDate" ? "تاریخ معتبر نیست." : err === "futureDate" ? "تاریخ نمی‌تواند در آینده باشد." : err === "invalidOdometer" ? "کیلومتر باید عددی صحیح و غیرمنفی باشد." : "هزینه معتبر نیست.";
+          el.hidden = false;
+        }
+      }
+      return;
+    }
+
+    const catalogId = form.catalogId;
+    const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : state.icon;
+    const now = new Date().toISOString();
+    const newRepairId = createId();
+    closeModals();
+    store.update((draftData) => {
+      draftData.repairs.push({
+        id: newRepairId,
         vehicleId,
         catalogId,
         name,
         icon,
         active: true,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      store.update((draft) => {
-        draft.repairs.push(newRepair);
+        createdAt: now,
+        updatedAt: now,
       });
-    }
+      if (date !== "") {
+        draftData.repairHistory.push({
+          id: createId(),
+          repairId: newRepairId,
+          vehicleId,
+          date,
+          odometer,
+          cost,
+          notes,
+          createdAt: now,
+        });
+      }
+    });
     state.form = null;
     state.formValues = {};
     rerender();
@@ -539,7 +880,7 @@ function bind(container: HTMLElement): void {
       const repair = store.get().repairs.find((r) => r.id === rid);
       if (!repair) return;
       state.form = { mode: "edit", repairId: rid };
-      state.icon = repair.icon;
+      state.icon = resolveRepairIcon(repair);
       state.formValues = { name: repair.name };
       rerender();
     });
@@ -611,8 +952,6 @@ function bind(container: HTMLElement): void {
     const costRaw = String(fd.get("cost") ?? "").trim();
     const odometer = odometerRaw === "" ? null : Number(odometerRaw);
     const cost = costRaw === "" ? null : Number(costRaw);
-    const parts = String(fd.get("parts") ?? "").trim() || null;
-    const shop = String(fd.get("shop") ?? "").trim() || null;
     const notes = String(fd.get("notes") ?? "").trim();
     const vehicleId = store.get().repairs.find((r) => r.id === rf.repairId)?.vehicleId ?? null;
     if (rf.recordId) {
@@ -622,8 +961,6 @@ function bind(container: HTMLElement): void {
           rec.date = date;
           rec.odometer = odometer;
           rec.cost = cost;
-          rec.parts = parts;
-          rec.shop = shop;
           rec.notes = notes;
         }
       });
@@ -636,8 +973,6 @@ function bind(container: HTMLElement): void {
         odometer,
         cost,
         notes,
-        parts,
-        shop,
         createdAt: new Date().toISOString(),
       };
       store.update((draft) => {
@@ -657,5 +992,6 @@ function rerender(): void {
   bind(activeContainer);
   applyIcons();
   bindFloatingFields(activeContainer);
+  bindDateFields(activeContainer);
   alignFabBar();
 }

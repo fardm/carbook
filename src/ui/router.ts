@@ -47,7 +47,7 @@ export interface RouteDef {
  */
 export const routes: readonly RouteDef[] = [
   { id: "vehicle", hash: "/vehicle", icon: "car-front" },
-  { id: "maintenance", hash: "/maintenance", icon: "wrench" },
+  { id: "maintenance", hash: "/maintenance", icon: "shield-check" },
   { id: "repairs", hash: "/repairs", icon: "wrench" },
   { id: "tires", hash: "/tires", icon: "tire" },
   { id: "reminders", hash: "/reminders", icon: "bell" },

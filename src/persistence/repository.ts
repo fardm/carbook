@@ -704,8 +704,6 @@ function normalizeRepairHistory(rows: unknown): Dataset["repairHistory"] {
       odometer: typeof row.odometer === "number" ? row.odometer : null,
       cost: typeof row.cost === "number" ? row.cost : null,
       notes: typeof row.notes === "string" ? row.notes : "",
-      parts: typeof row.parts === "string" ? row.parts : null,
-      shop: typeof row.shop === "string" ? row.shop : null,
       createdAt: typeof row.createdAt === "string" ? row.createdAt : new Date().toISOString(),
     });
   }
@@ -764,8 +762,6 @@ export function migrateRepairsInDataset(dataset: Dataset): Dataset {
             odometer: rec.odometer,
             cost: rec.cost,
             notes: rec.notes,
-            parts: null,
-            shop: null,
             createdAt: rec.createdAt,
           });
           repairRecordIds.add(rec.id);

@@ -325,7 +325,7 @@ function addReminderMenuHtml(open: boolean, disabled: boolean): string {
     <div class="fab-menu__actions" role="menu" aria-label="${t("reminders.addReminder")}">
       <button type="button" class="card-menu__item fab-menu__action js-add-service-reminder"
         role="menuitem" style="--fab-stagger: 1">
-        <span data-icon="wrench" aria-hidden="true"></span>
+        <span data-icon="shield-check" aria-hidden="true"></span>
         ${t("reminders.serviceReminder")}
       </button>
       <button type="button" class="card-menu__item fab-menu__action js-add-general-reminder"

@@ -756,8 +756,6 @@ function validateRepairHistory(
     checkField(issues, row, "odometer", `${path}.odometer`, { type: "number", allowNull: true }, (v) => Number.isInteger(v) && v >= 0);
     checkField(issues, row, "cost", `${path}.cost`, { type: "number", allowNull: true }, (v) => v >= 0);
     checkField(issues, row, "notes", `${path}.notes`, { type: "string" });
-    checkField(issues, row, "parts", `${path}.parts`, { type: "string", allowNull: true });
-    checkField(issues, row, "shop", `${path}.shop`, { type: "string", allowNull: true });
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
   });
 }

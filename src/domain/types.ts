@@ -126,10 +126,6 @@ export interface RepairRecord {
   /** Optional cost. */
   cost: number | null;
   notes: string;
-  /** Replaced parts (optional). */
-  parts: string | null;
-  /** Repair shop (optional). */
-  shop: string | null;
   createdAt: string; // ISO datetime
 }
 

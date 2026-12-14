@@ -142,10 +142,12 @@ export const CATALOG: readonly CatalogEntry[] = [
   }
 ];
 
-const entryById = new Map<string, CatalogEntry>(CATALOG.map((entry) => [entry.id, entry]));
-
 export function catalogEntry(id: string): CatalogEntry | null {
-  return entryById.get(id) ?? null;
+  return (
+    CATALOG.find((entry) => entry.id === id) ??
+    REPAIR_CATALOG.find((entry) => entry.id === id) ??
+    null
+  );
 }
 
 /** Returns the localized service name for a catalog service ID. */

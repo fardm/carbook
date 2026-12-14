@@ -1,4 +1,4 @@
-import { CATALOG, catalogEntry, categoryName, serviceName } from "../catalog";
+import { CATALOG, REPAIR_CATALOG, catalogEntry, categoryName, serviceName } from "../catalog";
 import { diffDays } from "../domain/calendar/dates";
 import { createId } from "../domain/ids";
 import { canonicalIconForCatalogId, resolveServiceIcon } from "../domain/service-icon";
@@ -205,7 +205,11 @@ const SERVICE_ERROR_KEYS: Record<ServiceRecordError, MessageKey> = {
 
 /** Icon choices shown in the form's picker: custom choices + catalog icons. */
 const SERVICE_ICON_CHOICES: readonly string[] = [
-  ...new Set([...CUSTOM_ICON_CHOICES, ...CATALOG.map((entry) => entry.icon)]),
+  ...new Set([
+    ...CUSTOM_ICON_CHOICES,
+    ...CATALOG.map((entry) => entry.icon),
+    ...REPAIR_CATALOG.map((entry) => entry.icon),
+  ]),
 ];
 
 export function renderServices(container: HTMLElement): () => void {
@@ -496,7 +500,7 @@ function servicesNoVehicleHtml(): string {
 function servicesEmptyHtml(): string {
   return `
     <section class="card services-empty">
-      <span class="services-empty__icon" data-icon="wrench"></span>
+      <span class="services-empty__icon" data-icon="shield-check"></span>
       <p class="services-empty__text">${t("services.noServices")}</p>
     </section>
   `;

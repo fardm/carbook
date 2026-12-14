@@ -4353,3 +4353,14 @@ input.type-search__input[type="search"]::-webkit-search-decoration {
 .tire-accordion__body {
   padding: 0 var(--md-space-4) var(--md-space-4);
 }
+
+/* --- Repairs history rows (compact, divider-separated) --- */
+.repair-record-row {
+  padding: var(--md-space-2) 0;
+}
+.repair-record-row + .repair-record-row {
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.repair-record-row__date {
+  font-weight: 600;
+}

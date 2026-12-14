@@ -172,8 +172,6 @@ export interface RepairRecordRow {
   odometer: number | null;
   cost: number | null;
   notes: string;
-  parts: string | null;
-  shop: string | null;
   created_at: string;
 }
 
@@ -333,8 +331,6 @@ export function datasetToRepairRecordRows(dataset: Dataset, userId: string): Rep
     odometer: record.odometer,
     cost: record.cost,
     notes: record.notes,
-    parts: record.parts,
-    shop: record.shop,
     created_at: record.createdAt,
   }));
 }
@@ -593,8 +589,6 @@ function rowToRepairRecord(row: RepairRecordRow): RepairRecord {
     odometer: row.odometer != null ? Number(row.odometer) : null,
     cost: row.cost != null ? Number(row.cost) : null,
     notes: row.notes,
-    parts: row.parts ?? null,
-    shop: row.shop ?? null,
     createdAt: row.created_at,
   };
 }
