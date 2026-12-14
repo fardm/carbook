@@ -12,7 +12,7 @@ import { escHtml } from "../ui/escape";
 import { alignFabBar } from "../ui/fab";
 import { faNum, formatDate } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
-import { applyIcons, CUSTOM_ICON_CHOICES } from "../ui/icons";
+import { applyIcons, CUSTOM_ICON_CHOICES, ICON_ASSETS } from "../ui/icons";
 import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
 import { matchesTitle } from "../ui/text-search";
 import { repairDetailHash, repairIdFromHash } from "../ui/router";
@@ -45,6 +45,8 @@ interface RepairsViewState {
   typeQuery: string;
   form: { mode: "add"; catalogId: string | null } | { mode: "edit"; repairId: string } | null;
   icon: string;
+  iconMode: "icon" | "emoji";
+  emoji: string;
   iconPickerOpen: boolean;
   formValues: Record<string, string>;
   recordForm: { recordId: string | null; repairId: string } | null;
@@ -63,6 +65,8 @@ const state: RepairsViewState = {
   typeQuery: "",
   form: null,
   icon: "wrench",
+  iconMode: "icon",
+  emoji: "",
   iconPickerOpen: false,
   formValues: {},
   recordForm: null,
@@ -91,6 +95,31 @@ function closeModals(): void {
   state.recordForm = null;
   state.recordDeleteConfirm = null;
   state.deleteConfirmId = null;
+}
+
+function iconSpan(icon: string, className: string): string {
+  const value = icon || "wrench";
+  if (ICON_ASSETS[value]) {
+    return `<span class="${className}" data-icon="${escHtml(value)}"></span>`;
+  }
+  return `<span class="${className}" aria-hidden="true" style="font-size:20px;line-height:1">${escHtml(value)}</span>`;
+}
+
+function isSingleEmoji(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "") return true;
+  let segments: string[] = [];
+  try {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    segments = [...segmenter.segment(trimmed)].map((part) => part.segment);
+  } catch {
+    segments = Array.from(trimmed);
+  }
+  if (segments.length !== 1) return false;
+  const grapheme = segments[0];
+  return /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\p{Emoji_Modifier})?(?:\uFE0F|\uFE0E)?(?:\u200D(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\p{Emoji_Modifier})?(?:\uFE0F|\uFE0E)?)*$/u.test(
+    grapheme,
+  );
 }
 
 export function renderRepairs(container: HTMLElement): () => void {
@@ -380,7 +409,7 @@ function repairCardHtml(repair: Repair): string {
     <article class="card service-card">
       <a class="service-card__link" href="${repairDetailHash(repair.id)}">
         <div class="service-card__head">
-          <span class="service-card__icon" data-icon="${resolveRepairIcon(repair)}"></span>
+          ${iconSpan(resolveRepairIcon(repair), "service-card__icon")}
           <div class="service-card__info">
             <div class="service-card__name">${escHtml(repair.name)}</div>
           </div>
@@ -431,7 +460,7 @@ function repairDetailPageHtml(repairId: string): string {
         <section class="service-detail-card__header">
           <div class="service-detail-card__header-row">
             <div class="service-info">
-              <span class="service-info__icon" data-icon="${resolveRepairIcon(repair)}"></span>
+              ${iconSpan(resolveRepairIcon(repair), "service-info__icon")}
               <div class="service-info__main">
                 <div class="service-info__name">${escHtml(repair.name)}</div>
               </div>
@@ -523,8 +552,23 @@ function repairFormModalHtml(): string {
 
           ${isCustom ? `
           <div class="field">
-            <label class="field__label">آیکون</label>
-            <button type="button" class="icon-btn js-icon-toggle" aria-haspopup="dialog"><span data-icon="${state.icon}"></span></button>
+            <div class="icon-mode-switch" role="radiogroup" aria-label="آیکون">
+              <button type="button" class="icon-mode-switch__option js-icon-mode ${state.iconMode === "icon" ? "icon-mode-switch__option--active" : ""}" data-mode="icon">آیکون‌های برنامه</button>
+              <button type="button" class="icon-mode-switch__option js-icon-mode ${state.iconMode === "emoji" ? "icon-mode-switch__option--active" : ""}" data-mode="emoji">ایموجی دلخواه</button>
+            </div>
+            <div class="icon-selection-row">
+              ${state.iconMode === "icon" ? `
+              <div class="icon-preview-box"><span data-icon="${state.icon}"></span></div>
+              <span class="icon-selection-row__title">${escHtml(state.icon)}</span>
+              <button type="button" class="icon-selection-row__button js-icon-toggle">
+                <span data-icon="pencil"></span>
+                انتخاب آیکون
+              </button>` : `
+              <input class="field__input icon-selection-row__input" id="repair-emoji" name="repairEmoji" type="text"
+                value="${escHtml(state.emoji)}" placeholder="ایموجی را وارد کنید" />
+              `}
+            </div>
+            <p class="field__error js-emoji-error" ${isSingleEmoji(state.emoji) ? "hidden" : ""}>فقط یک ایموجی معتبر وارد کنید.</p>
           </div>` : ""}
 
           ${showRecordFields ? `
@@ -720,7 +764,9 @@ function bind(container: HTMLElement): void {
       state.form = { mode: "add", catalogId: null };
       state.pickerOpen = true;
       state.formValues = {};
-      state.icon = "wrench";
+      state.icon = "cogwheel";
+      state.iconMode = "icon";
+      state.emoji = "";
       rerender();
     });
   });
@@ -733,9 +779,13 @@ function bind(container: HTMLElement): void {
       state.form = { mode: "add", catalogId: cid === "" ? null : cid };
       if (cid) {
         const entry = catalogEntry(cid);
-        state.icon = entry?.icon ?? "wrench";
+        state.icon = entry?.icon ?? "cogwheel";
+        state.iconMode = "icon";
+        state.emoji = "";
       } else {
-        state.icon = "wrench";
+        state.icon = "cogwheel";
+        state.iconMode = "icon";
+        state.emoji = "";
       }
       state.formValues = {};
       rerender();
@@ -751,6 +801,24 @@ function bind(container: HTMLElement): void {
   container.querySelector(".js-close-icon-picker")?.addEventListener("click", () => {
     state.iconPickerOpen = false;
     rerender();
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-icon-mode").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.iconMode = btn.dataset.mode === "emoji" ? "emoji" : "icon";
+      rerender();
+    });
+  });
+  const emojiInput = container.querySelector<HTMLInputElement>("#repair-emoji");
+  emojiInput?.addEventListener("input", () => {
+    state.emoji = emojiInput.value;
+    const error = container.querySelector<HTMLElement>(".js-emoji-error");
+    const valid = isSingleEmoji(state.emoji);
+    const empty = state.emoji.trim() === "";
+    if (error) {
+      error.hidden = valid || empty;
+      if (!error.hidden) error.textContent = "فقط یک ایموجی معتبر وارد کنید.";
+    }
+    emojiInput.classList.toggle("field__input--error", !valid && !empty);
   });
   container.querySelectorAll<HTMLButtonElement>(".js-form-icon-choice").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -786,7 +854,19 @@ function bind(container: HTMLElement): void {
       const repair = dataset.repairs.find((r) => r.id === form.repairId);
       if (repair) {
         const catalogId = repair.catalogId;
-        const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : state.icon;
+        let chosenIcon = state.icon;
+        if (catalogId == null && state.iconMode === "emoji") {
+          const emojiValue = state.emoji.trim();
+          if (emojiValue !== "" && !isSingleEmoji(emojiValue)) {
+            const error = container.querySelector<HTMLElement>(".js-emoji-error");
+            if (error) { error.hidden = false; error.textContent = "فقط یک ایموجی معتبر وارد کنید."; }
+            const input = container.querySelector<HTMLInputElement>("#repair-emoji");
+            if (input) { input.classList.add("field__input--error"); input.focus(); }
+            return;
+          }
+          chosenIcon = emojiValue === "" ? "wrench" : emojiValue;
+        }
+        const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : chosenIcon;
         store.update((draft) => {
           const r = draft.repairs.find((x) => x.id === form.repairId);
           if (r) {
@@ -840,7 +920,19 @@ function bind(container: HTMLElement): void {
     }
 
     const catalogId = form.catalogId;
-    const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : state.icon;
+    let chosenIcon = state.icon;
+    if (catalogId == null && state.iconMode === "emoji") {
+      const emojiValue = state.emoji.trim();
+      if (emojiValue !== "" && !isSingleEmoji(emojiValue)) {
+        const error = container.querySelector<HTMLElement>(".js-emoji-error");
+        if (error) { error.hidden = false; error.textContent = "فقط یک ایموجی معتبر وارد کنید."; }
+        const input = container.querySelector<HTMLInputElement>("#repair-emoji");
+        if (input) { input.classList.add("field__input--error"); input.focus(); }
+        return;
+      }
+      chosenIcon = emojiValue === "" ? "wrench" : emojiValue;
+    }
+    const icon = catalogId ? (catalogEntry(catalogId)?.icon ?? state.icon) : chosenIcon;
     const now = new Date().toISOString();
     const newRepairId = createId();
     closeModals();
@@ -907,7 +999,16 @@ function bind(container: HTMLElement): void {
       const repair = store.get().repairs.find((r) => r.id === rid);
       if (!repair) return;
       state.form = { mode: "edit", repairId: rid };
-      state.icon = resolveRepairIcon(repair);
+      const resolvedIcon = resolveRepairIcon(repair);
+      if (ICON_ASSETS[resolvedIcon]) {
+        state.iconMode = "icon";
+        state.icon = resolvedIcon;
+        state.emoji = "";
+      } else {
+        state.iconMode = "emoji";
+        state.emoji = resolvedIcon;
+        state.icon = "wrench";
+      }
       state.formValues = { name: repair.name };
       rerender();
     });

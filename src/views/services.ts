@@ -30,7 +30,7 @@ import { escHtml } from "../ui/escape";
 import { alignFabBar } from "../ui/fab";
 import { faNum, formatDate, toLatinDigits } from "../ui/format";
 import { bindFloatingFields } from "../ui/floating-field";
-import { applyIcons, CUSTOM_ICON_CHOICES, STATUS_ICONS } from "../ui/icons";
+import { applyIcons, CUSTOM_ICON_CHOICES, ICON_ASSETS, STATUS_ICONS } from "../ui/icons";
 import { readSortPreference, writeSortPreference } from "../ui/sort-preference";
 import { matchesTitle } from "../ui/text-search";
 import {
@@ -110,6 +110,8 @@ interface ServicesViewState {
   iconPickerOpen: boolean;
   /** Current icon + display-mode choices (survive re-renders). */
   icon: string;
+  iconMode: "icon" | "emoji";
+  emoji: string;
   displayMode: DisplayMode;
   /** Typed form values keyed by input name — survives re-renders. */
   formValues: Record<string, string>;
@@ -149,6 +151,8 @@ const state: ServicesViewState = {
   form: null,
   iconPickerOpen: false,
   icon: "wrench",
+  iconMode: "icon",
+  emoji: "",
   displayMode: "km",
   formValues: {},
   recordForm: null,
@@ -228,6 +232,31 @@ const SERVICE_ICON_CHOICES: readonly string[] = [
     ...REPAIR_CATALOG.map((entry) => entry.icon),
   ]),
 ];
+
+function iconSpan(icon: string, className: string): string {
+  const value = icon || "wrench";
+  if (ICON_ASSETS[value]) {
+    return `<span class="${className}" data-icon="${escHtml(value)}"></span>`;
+  }
+  return `<span class="${className}" aria-hidden="true" style="font-size:20px;line-height:1">${escHtml(value)}</span>`;
+}
+
+function isSingleEmoji(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed === "") return true;
+  let segments: string[] = [];
+  try {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    segments = [...segmenter.segment(trimmed)].map((part) => part.segment);
+  } catch {
+    segments = Array.from(trimmed);
+  }
+  if (segments.length !== 1) return false;
+  const grapheme = segments[0];
+  return /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\p{Emoji_Modifier})?(?:\uFE0F|\uFE0E)?(?:\u200D(?:\p{Extended_Pictographic}|\p{Regional_Indicator}{2})(?:\p{Emoji_Modifier})?(?:\uFE0F|\uFE0E)?)*$/u.test(
+    grapheme,
+  );
+}
 
 export function renderServices(container: HTMLElement): () => void {
   // Fresh navigation into this view: the module state survives across
@@ -694,7 +723,7 @@ function serviceCardHtml(item: MaintenanceItem, dataset: ReturnType<typeof store
     <article class="card service-card">
       <a class="service-card__link" href="${maintenanceDetailHash(item.id)}">
         <div class="service-card__head">
-          <span class="service-card__icon" data-icon="${resolveServiceIcon(item)}"></span>
+          ${iconSpan(resolveServiceIcon(item), "service-card__icon")}
           <div class="service-card__info">
             <div class="service-card__name">${escHtml(item.name)}</div>
           </div>
@@ -777,7 +806,7 @@ function inactiveItemRowHtml(item: MaintenanceItem): string {
   return `
     <li class="item-list__row">
       <a class="item-list__main" href="${maintenanceDetailHash(item.id)}">
-        <span class="item-list__icon" data-icon="${resolveServiceIcon(item)}"></span>
+        ${iconSpan(resolveServiceIcon(item), "item-list__icon")}
         <div class="item-list__info">
           <div class="item-list__name">${escHtml(item.name)}</div>
           <div class="item-list__meta">${categoryName(item.category)}</div>
@@ -1005,12 +1034,23 @@ function serviceFormModalHtml(): string {
 
           ${isCustom ? `
           <div class="field">
-            <label class="field__label">${t("services.iconLabel")}</label>
-            <button type="button" class="icon-btn service-form__icon-toggle js-icon-toggle"
-              aria-haspopup="dialog" aria-label="${t("services.iconLabel")}">
-              <span data-icon="${state.icon}"></span>
-            </button>
-            <p class="field__hint">${t("services.iconPickerHint")}</p>
+            <div class="icon-mode-switch" role="radiogroup" aria-label="${t("services.iconLabel")}">
+              <button type="button" class="icon-mode-switch__option js-icon-mode ${state.iconMode === "icon" ? "icon-mode-switch__option--active" : ""}" data-mode="icon">آیکون‌های برنامه</button>
+              <button type="button" class="icon-mode-switch__option js-icon-mode ${state.iconMode === "emoji" ? "icon-mode-switch__option--active" : ""}" data-mode="emoji">ایموجی دلخواه</button>
+            </div>
+            <div class="icon-selection-row">
+              ${state.iconMode === "icon" ? `
+              <div class="icon-preview-box"><span data-icon="${state.icon}"></span></div>
+              <span class="icon-selection-row__title">${escHtml(state.icon)}</span>
+              <button type="button" class="icon-selection-row__button js-icon-toggle">
+                <span data-icon="pencil"></span>
+                انتخاب آیکون
+              </button>` : `
+              <input class="field__input icon-selection-row__input" id="service-emoji" name="serviceEmoji" type="text"
+                value="${escHtml(state.emoji)}" placeholder="ایموجی را وارد کنید" />
+              `}
+            </div>
+            <p class="field__error js-emoji-error" ${isSingleEmoji(state.emoji) ? "hidden" : ""}>فقط یک ایموجی معتبر وارد کنید.</p>
           </div>` : ""}
 
           ${replacementSection}
@@ -1126,7 +1166,7 @@ function itemDetailPageHtml(itemId: string): string {
         <section class="service-detail-card__header">
           <div class="service-detail-card__header-row">
             <div class="service-info">
-              <span class="service-info__icon" data-icon="${resolveServiceIcon(item)}"></span>
+              ${iconSpan(resolveServiceIcon(item), "service-info__icon")}
               <div class="service-info__main">
                 <div class="service-info__name">${escHtml(item.name)}</div>
                 ${detailLifetimeRowHtml(item, dataset)}
@@ -1857,7 +1897,9 @@ function openServiceForm(catalogId: string | null): void {
   state.iconPickerOpen = false;
   state.formValues = {};
   const entry = catalogId ? catalogEntry(catalogId) : null;
-  state.icon = entry?.icon ?? "wrench";
+  state.icon = entry?.icon ?? "cogwheel";
+  state.iconMode = "icon";
+  state.emoji = "";
   state.displayMode = healthMode(entry?.displayMode ?? "km");
 }
 
@@ -1869,7 +1911,16 @@ function openEditServiceForm(item: MaintenanceItem): void {
   // Catalog-linked items always display the canonical icon; seed the form
   // with the resolved value so a stale persisted icon can never be written
   // back on save. Custom items keep their stored (user-chosen) icon.
-  state.icon = resolveServiceIcon(item);
+  const resolvedIcon = resolveServiceIcon(item);
+  if (ICON_ASSETS[resolvedIcon]) {
+    state.iconMode = "icon";
+    state.icon = resolvedIcon;
+    state.emoji = "";
+  } else {
+    state.iconMode = "emoji";
+    state.emoji = resolvedIcon;
+    state.icon = "wrench";
+  }
   state.displayMode = healthMode(item.rule.displayMode);
 }
 
@@ -2099,6 +2150,24 @@ function bindFormEvents(container: HTMLElement): void {
     });
   });
 
+  container.querySelectorAll<HTMLButtonElement>(".js-icon-mode").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.iconMode = button.dataset.mode === "emoji" ? "emoji" : "icon";
+      redraw(container);
+    });
+  });
+  const emojiInput = container.querySelector<HTMLInputElement>("#service-emoji");
+  emojiInput?.addEventListener("input", () => {
+    state.emoji = emojiInput.value;
+    const error = container.querySelector<HTMLElement>(".js-emoji-error");
+    const valid = isSingleEmoji(state.emoji);
+    const empty = state.emoji.trim() === "";
+    if (error) {
+      error.hidden = valid || empty;
+      if (!error.hidden) error.textContent = "فقط یک ایموجی معتبر وارد کنید.";
+    }
+    emojiInput.classList.toggle("field__input--error", !valid && !empty);
+  });
   container.querySelectorAll<HTMLButtonElement>(".js-icon-toggle").forEach((button) => {
     button.addEventListener("click", () => {
       state.iconPickerOpen = !state.iconPickerOpen;
@@ -2200,10 +2269,28 @@ function submitServiceForm(container: HTMLElement, form: HTMLFormElement): void 
     // the canonical icon so a stale stored value can never survive an edit.
     // Custom items keep the user-chosen icon from the picker.
     const canonical = canonicalIconForCatalogId(item.catalogId);
+    let chosenIcon = state.icon;
+    if (item.catalogId == null && state.iconMode === "emoji") {
+      const emojiValue = state.emoji.trim();
+      if (emojiValue !== "" && !isSingleEmoji(emojiValue)) {
+        const error = container.querySelector<HTMLElement>(".js-emoji-error");
+        if (error) {
+          error.hidden = false;
+          error.textContent = "فقط یک ایموجی معتبر وارد کنید.";
+        }
+        const input = container.querySelector<HTMLInputElement>("#service-emoji");
+        if (input) {
+          input.classList.add("field__input--error");
+          input.focus();
+        }
+        return;
+      }
+      chosenIcon = emojiValue === "" ? "wrench" : emojiValue;
+    }
     const draft: ItemDraft = {
       name,
       category: item.category as ItemDraft["category"],
-      icon: canonical ?? state.icon,
+      icon: canonical ?? chosenIcon,
       intervalKm,
       intervalMonths,
       displayMode: state.displayMode,
@@ -2237,12 +2324,33 @@ function submitServiceForm(container: HTMLElement, form: HTMLFormElement): void 
   const odometerRaw = String(data.get("serviceOdometer") ?? "").trim();
   const odometer = odometerRaw === "" ? null : Number(toLatinDigits(odometerRaw));
 
+  if (!entry && state.iconMode === "emoji") {
+    const emojiValue = state.emoji.trim();
+    if (emojiValue !== "" && !isSingleEmoji(emojiValue)) {
+      const error = container.querySelector<HTMLElement>(".js-emoji-error");
+      if (error) {
+        error.hidden = false;
+        error.textContent = "فقط یک ایموجی معتبر وارد کنید.";
+      }
+      const input = container.querySelector<HTMLInputElement>("#service-emoji");
+      if (input) {
+        input.classList.add("field__input--error");
+        input.focus();
+      }
+      return;
+    }
+  }
+
   const draft: ItemDraft = {
     name,
     category: entry?.category ?? "other",
     // New catalog services always start from the current canonical icon
     // (acceptance 7); custom services use the user-picked icon.
-    icon: entry ? (entry.icon ?? state.icon) : state.icon,
+    icon: entry
+      ? (entry.icon ?? state.icon)
+      : state.iconMode === "emoji"
+        ? (state.emoji.trim() === "" ? "wrench" : state.emoji.trim())
+        : state.icon,
     intervalKm,
     intervalMonths,
     displayMode: state.displayMode,
