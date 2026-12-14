@@ -41,6 +41,11 @@ export async function cloudAccountHasData(client: SupabaseClient, userId: string
     CLOUD_TABLES.maintenanceItems,
     CLOUD_TABLES.serviceHistory,
     CLOUD_TABLES.reminders,
+    // Tire rows mean the account already holds data too (the tire set is
+    // saved with the same dataset). Counting them keeps the transfer offer
+    // away from an account that is not really empty.
+    CLOUD_TABLES.tires,
+    CLOUD_TABLES.tireEvents,
   ] as const;
   for (const table of tables) {
     const { count, error } = await client

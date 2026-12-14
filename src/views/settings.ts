@@ -13,6 +13,7 @@ import {
   type ImportIssue,
   type ImportIssueKind,
 } from "../persistence/import-export";
+import { remapDatasetIds } from "../domain/id-remap";
 import { store } from "../state/store";
 import { escHtml } from "../ui/escape";
 import { faNum, formatDateTime } from "../ui/format";
@@ -484,7 +485,10 @@ function confirmImport(): void {
   // notify-driven re-render shows the success state, not the stale preview.
   state.pending = null;
   state.imported = true;
-  store.replace(pending.dataset);
+  // Fresh ids for every imported record: a backup may come from another
+  // account, and its ids are primary keys shared by all users. Keeping them
+  // would make the cloud save hit another user's rows (RLS error 42501).
+  store.replace(remapDatasetIds(pending.dataset));
 }
 
 /** Re-renders without notifying the store (pure view-local transitions). */

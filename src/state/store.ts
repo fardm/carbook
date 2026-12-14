@@ -91,6 +91,24 @@ export class Store {
     return this.dataset;
   }
 
+  /** Waits until the active backend has stored every queued write.
+   *
+   * Rejects when the backend rejected the write, so a caller can report a
+   * real failure instead of a success that never reached storage. The
+   * repository's own flush reports the error; a plain synchronous repository
+   * (localStorage/memory) has nothing to wait for. */
+  async flush(): Promise<void> {
+    if (!this.hydrated) await this.initialReady.catch(() => undefined);
+    await this.repository.flush?.();
+  }
+
+  /** Restores a snapshot in memory WITHOUT persisting it (rollback of a write
+   * whose save failed). The next successful save re-syncs the backend. */
+  restore(dataset: Dataset): void {
+    this.dataset = dataset;
+    this.notify();
+  }
+
   /** Applies `mutate` to a clone, persists it, and notifies listeners.
    * Before hydration the mutation is queued so it is applied to the loaded
    * dataset rather than persisting the empty default over it. */
@@ -139,6 +157,11 @@ export class Store {
    *  4. notify exactly once at the end — listeners re-render the new data.
    */
   async setRepository(repository: Repository): Promise<boolean> {
+    // Let every queued write of the OLD backend finish first: an account swap
+    // must never drop a write, and a pending write must land in the backend
+    // it was issued for (previous account), never in the new one. A failed
+    // write must not block the swap.
+    await (this.repository.flush?.() ?? Promise.resolve()).catch(() => undefined);
     // Let the new repository's own initial-load promise settle (the Supabase
     // adapter's load IS its background fetch) BEFORE swapping the backend.
     const initial = repository.initialLoad?.();

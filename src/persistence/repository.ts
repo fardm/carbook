@@ -3,6 +3,7 @@ import { createId } from "../domain/ids";
 import { canonicalIconForCatalogId } from "../domain/service-icon";
 import type { Dataset, Settings } from "../domain/types";
 import { normalizeReminders } from "./reminder-normalize";
+import { reportWriteError } from "./write-errors";
 
 /**
  * Centralized persistence layer (§39): the whole dataset lives under ONE
@@ -218,6 +219,8 @@ export class SyncRepositoryAdapter implements Repository {
   private loadPromise: Promise<Dataset> | null = null;
   private savePromise: Promise<void> | null = null;
   private clearPromise: Promise<void> | null = null;
+  /** Last failed queued write, rethrown by flush() and cleared once read. */
+  private writeError: unknown = null;
   private cachedDataset: Dataset;
 
   constructor(asyncRepo: AsyncRepository) {
@@ -245,11 +248,21 @@ export class SyncRepositoryAdapter implements Repository {
   }
 
   /** Resolves when every queued save/clear has been handed to the async
-   * backend (used before a repository swap so no write is lost). */
+   * backend (used before a repository swap so no write is lost).
+   *
+   * Rejects with the backend error when a queued write failed, so a caller
+   * that must confirm the write (tire operations) never reports success for
+   * data that was not stored. The error is reported once: after it is thrown
+   * it is cleared. */
   flush(): Promise<void> {
     return (this.savePromise ?? Promise.resolve())
       .catch(() => undefined)
-      .then(() => (this.clearPromise ?? Promise.resolve()).catch(() => undefined));
+      .then(() => (this.clearPromise ?? Promise.resolve()).catch(() => undefined))
+      .then(() => {
+        const error = this.writeError;
+        this.writeError = null;
+        if (error != null) throw error;
+      });
   }
 
   load(): Dataset {
@@ -266,8 +279,15 @@ export class SyncRepositoryAdapter implements Repository {
     this.savePromise = previousSave.then(() => 
       this.asyncRepo.save(dataset)
     ).then(() => {
+      // A later successful write stores the latest dataset, so an older
+      // failure no longer describes the stored state.
+      this.writeError = null;
       this.savePromise = null;
-    }).catch(() => {
+    }).catch((error: unknown) => {
+      // Never swallow a backend failure: record it for flush() and report it
+      // for background (fire-and-forget) writes that nobody awaits.
+      this.writeError = error;
+      reportWriteError(error);
       this.savePromise = null;
     });
     

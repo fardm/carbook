@@ -106,106 +106,120 @@ export function previewRotation(
   });
 }
 
-export function createTire(params: InstallTireParams): { tire: Tire; event: TireEvent } {
-  let result: { tire: Tire; event: TireEvent } | null = null;
+/**
+ * Runs one tire write, then WAITS for the backend to confirm it.
+ *
+ * Tire operations are the only UI path that must not report success before
+ * storage succeeded: a Supabase save runs in the background, so the old code
+ * showed "saved" even when the cloud rejected the write (RLS error 42501).
+ * On failure the in-memory dataset is rolled back to `before` and the real
+ * backend message is thrown, so the form shows the true error.
+ */
+async function commitTireWrite<T>(
+  action: (draft: Dataset) => T,
+  failureMessage: string,
+): Promise<T> {
+  await store.ready().catch(() => undefined);
+  const before = store.get();
+  let result: T | undefined;
   store.update((draft) => {
-    result = installTire(draft, params);
+    result = action(draft);
   });
-  if (!result) throw new Error("ثبت لاستیک انجام نشد");
-  return result;
+  try {
+    await store.flush();
+  } catch (error) {
+    store.restore(before);
+    throw new Error(writeErrorMessage(error) ?? failureMessage);
+  }
+  return result as T;
+}
+
+/** A readable message from a backend error, or null when it has none. */
+function writeErrorMessage(error: unknown): string | null {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim() !== "") return message;
+  }
+  return error instanceof Error && error.message.trim() !== "" ? error.message : null;
+}
+
+export async function createTire(
+  params: InstallTireParams,
+): Promise<{ tire: Tire; event: TireEvent }> {
+  return commitTireWrite((draft) => installTire(draft, params), "ثبت لاستیک انجام نشد");
 }
 
 /** Records two identical tires of one axle in one atomic event. */
-export function createTirePair(params: InstallTirePairParams): {
+export async function createTirePair(params: InstallTirePairParams): Promise<{
   tires: Tire[];
   event: TireEvent;
   replaced: Tire[];
-} {
-  let result: { tires: Tire[]; event: TireEvent; replaced: Tire[] } | null = null;
-  store.update((draft) => {
-    result = installTirePair(draft, params);
-  });
-  if (!result) throw new Error("ثبت جفتی لاستیک انجام نشد");
-  return result;
+}> {
+  return commitTireWrite(
+    (draft) => installTirePair(draft, params),
+    "ثبت جفتی لاستیک انجام نشد",
+  );
 }
 
 /** Corrections of a tire's own fields; writes no event and moves nothing. */
-export function updateTire(params: EditTireParams): Tire {
-  let result: Tire | null = null;
-  store.update((draft) => {
-    result = editTire(draft, params);
-  });
-  if (!result) throw new Error("ویرایش لاستیک انجام نشد");
-  return result;
+export async function updateTire(params: EditTireParams): Promise<Tire> {
+  return commitTireWrite((draft) => editTire(draft, params), "ویرایش لاستیک انجام نشد");
 }
 
-export function rotateVehicleTires(params: RotateTiresParams): {
+export async function rotateVehicleTires(params: RotateTiresParams): Promise<{
   event: TireEvent;
   assignments: TirePositionAssignment[];
-} {
-  let result: { event: TireEvent; assignments: TirePositionAssignment[] } | null = null;
-  store.update((draft) => {
-    result = rotateTires(draft, params);
-  });
-  if (!result) throw new Error("جابه‌جایی لاستیک انجام نشد");
-  return result;
+}> {
+  return commitTireWrite(
+    (draft) => rotateTires(draft, params),
+    "جابه‌جایی لاستیک انجام نشد",
+  );
 }
 
-export function moveVehicleTire(params: {
+export async function moveVehicleTire(params: {
   tireId: string;
   toPosition: TirePosition;
   eventDate: string;
   odometerAtEvent: number;
   notes: string;
-}): { event: TireEvent } {
-  let result: { event: TireEvent } | null = null;
-  store.update((draft) => {
-    result = moveTire(draft, params);
-  });
-  if (!result) throw new Error("جابه‌جایی لاستیک انجام نشد");
-  return result;
+}): Promise<{ event: TireEvent }> {
+  return commitTireWrite((draft) => moveTire(draft, params), "جابه‌جایی لاستیک انجام نشد");
 }
 
-export function replaceVehicleTires(params: ReplaceTiresParams): {
+export async function replaceVehicleTires(params: ReplaceTiresParams): Promise<{
   event: TireEvent;
   newTires: Tire[];
   oldTires: Tire[];
-} {
-  let result: { event: TireEvent; newTires: Tire[]; oldTires: Tire[] } | null = null;
-  store.update((draft) => {
-    result = replaceTires(draft, params);
-  });
-  if (!result) throw new Error("جایگزینی لاستیک انجام نشد");
-  return result;
+}> {
+  return commitTireWrite(
+    (draft) => replaceTires(draft, params),
+    "جایگزینی لاستیک انجام نشد",
+  );
 }
 
-export function deactivateVehicleTire(params: {
+export async function deactivateVehicleTire(params: {
   tireId: string;
   eventDate: string;
   odometerAtEvent: number;
   notes: string;
-}): { event: TireEvent } {
-  let result: { event: TireEvent } | null = null;
-  store.update((draft) => {
-    result = deactivateTire(draft, params);
-  });
-  if (!result) throw new Error("غیرفعال کردن لاستیک انجام نشد");
-  return result;
+}): Promise<{ event: TireEvent }> {
+  return commitTireWrite(
+    (draft) => deactivateTire(draft, params),
+    "غیرفعال کردن لاستیک انجام نشد",
+  );
 }
 
-export function reactivateVehicleTire(params: {
+export async function reactivateVehicleTire(params: {
   tireId: string;
   position: TirePosition;
   eventDate: string;
   odometerAtEvent: number;
   notes: string;
-}): { event: TireEvent } {
-  let result: { event: TireEvent } | null = null;
-  store.update((draft) => {
-    result = reactivateTire(draft, params);
-  });
-  if (!result) throw new Error("فعال‌سازی مجدد لاستیک انجام نشد");
-  return result;
+}): Promise<{ event: TireEvent }> {
+  return commitTireWrite(
+    (draft) => reactivateTire(draft, params),
+    "فعال‌سازی مجدد لاستیک انجام نشد",
+  );
 }
 
 /** Tires of the vehicle that are out of the use cycle. */

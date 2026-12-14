@@ -73,13 +73,26 @@ function fnv1a(input: string, salt: number): number {
   return hash >>> 0;
 }
 
-/** Deterministically converts ANY string id to a stable uuid-shaped string. */
-export function toUuid(value: string): string {
+/**
+ * Converts a client id to the uuid stored in the cloud.
+ *
+ * A real uuid is passed through unchanged (lowercased): every id the app
+ * generates today is already a uuid, and existing cloud rows must keep their
+ * id forever.
+ *
+ * A legacy non-uuid id ("T-0001", "id-…") is hashed into a uuid, salted with
+ * the OWNING USER's id. The salt matters: `id` is a primary key shared by all
+ * users, so a legacy id must never map to the same uuid for two accounts.
+ * Without the salt, every user's first tire ("T-0001") became the same uuid
+ * and the second user's save hit the first user's row (RLS error 42501).
+ */
+export function toUuid(value: string, userId?: string): string {
   if (isUuid(value)) return value.toLowerCase();
-  const a = fnv1a(ID_NAMESPACE + "|" + value, 0x01);
-  const b = fnv1a(ID_NAMESPACE + "|" + value, 0x02);
-  const c = fnv1a(ID_NAMESPACE + "|" + value, 0x03);
-  const d = fnv1a(ID_NAMESPACE + "|" + value, 0x04);
+  const namespace = userId ? `${ID_NAMESPACE}|user:${userId}` : ID_NAMESPACE;
+  const a = fnv1a(namespace + "|" + value, 0x01);
+  const b = fnv1a(namespace + "|" + value, 0x02);
+  const c = fnv1a(namespace + "|" + value, 0x03);
+  const d = fnv1a(namespace + "|" + value, 0x04);
   const hex = a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0") + c.toString(16).padStart(8, "0") + d.toString(16).padStart(8, "0");
   // Version 4 + variant bits so the result is a well-formed uuid.
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -215,7 +228,7 @@ export interface SettingsRow {
 
 export function datasetToVehicleRows(dataset: Dataset, userId: string): VehicleRow[] {
   return dataset.vehicles.map((v) => ({
-    id: toUuid(v.id),
+    id: toUuid(v.id, userId),
     user_id: userId,
     name: v.name,
     make: v.make,
@@ -232,9 +245,9 @@ export function datasetToVehicleRows(dataset: Dataset, userId: string): VehicleR
 
 export function datasetToItemRows(dataset: Dataset, userId: string): MaintenanceItemRow[] {
   return dataset.maintenanceItems.map((item) => ({
-    id: toUuid(item.id),
+    id: toUuid(item.id, userId),
     user_id: userId,
-    vehicle_id: item.vehicleId ? toUuid(item.vehicleId) : null,
+    vehicle_id: item.vehicleId ? toUuid(item.vehicleId, userId) : null,
     catalog_id: item.catalogId,
     name: item.name,
     category: item.category,
@@ -253,10 +266,10 @@ export function datasetToItemRows(dataset: Dataset, userId: string): Maintenance
 
 export function datasetToRecordRows(dataset: Dataset, userId: string): ServiceRecordRow[] {
   return dataset.serviceHistory.map((record) => ({
-    id: toUuid(record.id),
+    id: toUuid(record.id, userId),
     user_id: userId,
-    maintenance_item_id: toUuid(record.maintenanceItemId),
-    vehicle_id: record.vehicleId ? toUuid(record.vehicleId) : null,
+    maintenance_item_id: toUuid(record.maintenanceItemId, userId),
+    vehicle_id: record.vehicleId ? toUuid(record.vehicleId, userId) : null,
     date: record.date,
     odometer: record.odometer,
     notes: record.notes,
@@ -267,13 +280,13 @@ export function datasetToRecordRows(dataset: Dataset, userId: string): ServiceRe
 
 export function datasetToReminderRows(dataset: Dataset, userId: string): ReminderRow[] {
   return dataset.reminders.map((reminder) => ({
-    id: toUuid(reminder.id),
+    id: toUuid(reminder.id, userId),
     user_id: userId,
-    vehicle_id: toUuid(reminder.vehicleId),
+    vehicle_id: toUuid(reminder.vehicleId, userId),
     title: reminder.title,
     description: reminder.description,
-    service_id: reminder.serviceId ? toUuid(reminder.serviceId) : null,
-    tire_id: reminder.tireId ? toUuid(reminder.tireId) : null,
+    service_id: reminder.serviceId ? toUuid(reminder.serviceId, userId) : null,
+    tire_id: reminder.tireId ? toUuid(reminder.tireId, userId) : null,
     sync_with_service: reminder.syncWithService,
     type: reminder.type,
     due_date: reminder.dueDate,
@@ -292,9 +305,9 @@ export function datasetToReminderRows(dataset: Dataset, userId: string): Reminde
 
 export function datasetToTireRows(dataset: Dataset, userId: string): TireRow[] {
   return dataset.tires.map((tire) => ({
-    id: toUuid(tire.id),
+    id: toUuid(tire.id, userId),
     user_id: userId,
-    vehicle_id: toUuid(tire.vehicleId),
+    vehicle_id: toUuid(tire.vehicleId, userId),
     brand: tire.brand,
     model: tire.model,
     dot_code: tire.dotCode,
@@ -311,9 +324,9 @@ export function datasetToTireRows(dataset: Dataset, userId: string): TireRow[] {
 
 export function datasetToTireEventRows(dataset: Dataset, userId: string): TireEventRow[] {
   return dataset.tireEvents.map((event) => ({
-    id: toUuid(event.id),
+    id: toUuid(event.id, userId),
     user_id: userId,
-    vehicle_id: toUuid(event.vehicleId),
+    vehicle_id: toUuid(event.vehicleId, userId),
     event_type: event.eventType,
     event_date: event.eventDate,
     odometer_at_event: event.odometerAtEvent,
@@ -328,13 +341,13 @@ export function datasetToTireEventItemRows(
   userId: string,
 ): TireEventItemRow[] {
   return dataset.tireEventItems.map((item) => ({
-    id: toUuid(item.id),
+    id: toUuid(item.id, userId),
     user_id: userId,
-    tire_event_id: toUuid(item.tireEventId),
-    tire_id: toUuid(item.tireId),
+    tire_event_id: toUuid(item.tireEventId, userId),
+    tire_id: toUuid(item.tireId, userId),
     from_position: item.fromPosition,
     to_position: item.toPosition,
-    new_tire_id: item.newTireId ? toUuid(item.newTireId) : null,
+    new_tire_id: item.newTireId ? toUuid(item.newTireId, userId) : null,
     new_status: item.newStatus,
     individual_cost: item.individualCost,
     created_at: item.createdAt,
@@ -351,7 +364,7 @@ export function datasetToSettingsRow(dataset: Dataset, userId: string): Settings
     calendar: dataset.settings.calendar,
     currency: dataset.settings.currency,
     default_vehicle_id: dataset.settings.defaultVehicleId
-      ? toUuid(dataset.settings.defaultVehicleId)
+      ? toUuid(dataset.settings.defaultVehicleId, userId)
       : null,
     updated_at: new Date().toISOString(),
   };

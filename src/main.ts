@@ -21,6 +21,7 @@ import {
   runReminderCheck,
 } from "./domain/reminder-checker";
 import { store } from "./state/store";
+import { WRITE_ERROR_EVENT } from "./persistence/write-errors";
 
 import "./styles/fonts.css";
 import "./styles/tokens.css";
@@ -165,7 +166,23 @@ function onDocumentLoad(fn: () => void): void {
   }
 }
 
+/** Shows the shared toast; a failed background write must never be silent. */
+function showToast(message: string): void {
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.textContent = message;
+  document.body.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 4000);
+}
+
 function boot(): void {
+  // A queued data write that the backend rejected (network, RLS, constraint)
+  // reaches the user here instead of being swallowed.
+  window.addEventListener(WRITE_ERROR_EVENT, () => {
+    showToast(t("common.saveFailed"));
+  });
   registerThemeSync();
   renderNav();
   setAppTitles();

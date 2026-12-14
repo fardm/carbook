@@ -75,6 +75,7 @@ export const fa = {
     },
   },
   common: {
+    saveFailed: "ذخیره انجام نشد. اتصال و دسترسی حساب را بررسی کنید.",
     save: "ذخیره",
     cancel: "انصراف",
     close: "بستن",

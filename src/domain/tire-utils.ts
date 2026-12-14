@@ -9,6 +9,7 @@
  */
 
 import { addMonths, todayIso } from "../domain/calendar";
+import type { Dataset } from "./types";
 import type {
   CurrentTirePositions,
   Tire,
@@ -20,6 +21,27 @@ import type {
   TirePositionAssignment,
   RotationPattern,
 } from "./tire-types";
+
+/**
+ * Short human-readable label for a tire ("T-0001", "T-0002", …).
+ *
+ * The internal id is a random UUID and never changes; this is display only.
+ * Legacy records whose id already looks like "T-0001" keep that exact code.
+ * Otherwise the tire is numbered by creation order inside its vehicle, so the
+ * label is stable for a given dataset and never used as a key.
+ */
+export function tireDisplayCode(dataset: Dataset, tire: Tire): string {
+  if (/^T-\d+$/i.test(tire.id)) return tire.id.toUpperCase();
+  const siblings = dataset.tires
+    .filter((candidate) => candidate.vehicleId === tire.vehicleId)
+    .slice()
+    .sort((a, b) => {
+      if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+  const index = siblings.findIndex((candidate) => candidate.id === tire.id);
+  return `T-${String(index + 1).padStart(4, "0")}`;
+}
 
 export const ALL_TIRE_POSITIONS: readonly TirePosition[] = [
   "front_left",

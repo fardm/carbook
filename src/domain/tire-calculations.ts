@@ -107,19 +107,6 @@ export function normalizeLifespan(value: number | null | undefined): number {
   return Math.round(value);
 }
 
-/**
- * Next short, readable tire id ("T-0001", "T-0002", …). Unique inside the
- * dataset; the random UUIDs of older data never match the pattern.
- */
-export function nextTireId(dataset: Dataset): string {
-  let max = 0;
-  for (const tire of dataset.tires) {
-    const match = /^T-(\d+)$/.exec(tire.id);
-    if (match) max = Math.max(max, Number(match[1]));
-  }
-  return `T-${String(max + 1).padStart(4, "0")}`;
-}
-
 export function calculateTireSetSummary(
   dataset: Dataset,
   vehicleId: string,
@@ -268,7 +255,7 @@ export function installTire(
 
   const now = new Date().toISOString();
   const tire: Tire = {
-    id: nextTireId(draft),
+    id: createId(),
     vehicleId: params.vehicleId,
     brand: params.brand.trim(),
     model: params.model?.trim() || null,
@@ -408,7 +395,7 @@ export function installTirePair(
   const tires: Tire[] = [];
   for (const position of params.positions) {
     const tire: Tire = {
-      id: nextTireId(draft),
+      id: createId(),
       vehicleId: params.vehicleId,
       brand,
       model,
@@ -806,7 +793,7 @@ export function replaceTires(
     oldTires.push(oldTire);
 
     const newTire: Tire = {
-      id: nextTireId(draft),
+      id: createId(),
       vehicleId: params.vehicleId,
       brand: entry.newTire.brand.trim(),
       model: entry.newTire.model?.trim() || null,

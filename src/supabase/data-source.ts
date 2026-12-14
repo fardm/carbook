@@ -109,7 +109,7 @@ async function applyAuthStateInner(): Promise<void> {
   // (untouched) guest repository.
   lastAppliedUserId = null;
   const guest = getGuestRepository();
-  await guest.flush?.();
+  await guest.flush?.().catch(() => undefined);
   await store.setRepository(guest);
 }
 
@@ -136,7 +136,7 @@ async function reloadActiveRepositoryInner(): Promise<void> {
   }
   lastAppliedUserId = null;
   const guest = getGuestRepository();
-  await guest.flush?.();
+  await guest.flush?.().catch(() => undefined);
   await store.setRepository(guest);
 }
 

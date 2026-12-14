@@ -448,8 +448,8 @@ export async function afterAuthenticated(): Promise<void> {
   // wrong lens. Waiting for initialLoad guarantees the async IndexedDB load
   // has settled before we read it.
   const guestRepo = currentGuestRepository();
-  await guestRepo.initialLoad?.();
-  await guestRepo.flush?.();
+  await guestRepo.initialLoad?.().catch(() => undefined);
+  await guestRepo.flush?.().catch(() => undefined);
   const guestSnapshot = guestRepo.load();
   // Swap the store to the user's Supabase repository (idempotent if the
   // auth listener already did it).

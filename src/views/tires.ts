@@ -16,6 +16,7 @@ import {
   DEFAULT_TIRE_LIFESPAN_KM,
   getTirePositionDisplayName,
   positionChangeLabel,
+  tireDisplayCode,
   tireProductionDate,
   type TireAxle,
 } from "../domain/tire-utils";
@@ -396,7 +397,7 @@ function inactiveTireRowHtml(tire: Tire): string {
         <span class="item-list__icon" data-icon="tire"></span>
         <div class="item-list__info">
           <div class="item-list__name">${name}</div>
-          <div class="item-list__meta">${escHtml(tire.id)} — ${condition}</div>
+          <div class="item-list__meta">${escHtml(tireDisplayCode(store.get(), tire))} — ${condition}</div>
         </div>
       </a>
       <div class="item-list__actions">
@@ -636,7 +637,7 @@ function tireDetailHtml(tireId: string): string {
     <section class="card">
       <h2 class="card__title">${t("tires.details")}</h2>
       <dl class="info-list">
-        ${infoRow("tires.tireId", escHtml(tire.id))}
+        ${infoRow("tires.tireId", escHtml(tireDisplayCode(dataset, tire)))}
         ${infoRow("tires.brand", escHtml(tire.brand))}
         ${infoRow("tires.dot", tire.dotCode ? escHtml(tire.dotCode) : "—")}
         ${infoRow(
@@ -1914,31 +1915,31 @@ function bind(container: HTMLElement): void {
 
   container.querySelector<HTMLFormElement>("#tire-install-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitInstall(container, event.currentTarget as HTMLFormElement);
+    void submitInstall(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-rotate-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitRotate(container, event.currentTarget as HTMLFormElement);
+    void submitRotate(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-replace-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitReplace(container, event.currentTarget as HTMLFormElement);
+    void submitReplace(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-edit-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitEdit(container, event.currentTarget as HTMLFormElement);
+    void submitEdit(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-move-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitMove(container, event.currentTarget as HTMLFormElement);
+    void submitMove(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-deactivate-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitDeactivate(container, event.currentTarget as HTMLFormElement);
+    void submitDeactivate(container, event.currentTarget as HTMLFormElement);
   });
   container.querySelector<HTMLFormElement>("#tire-reactivate-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitReactivate(container, event.currentTarget as HTMLFormElement);
+    void submitReactivate(container, event.currentTarget as HTMLFormElement);
   });
 }
 
@@ -2063,7 +2064,7 @@ function fail(container: HTMLElement, message: string): void {
   redraw(container);
 }
 
-function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
+async function submitInstall(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.installMode === "pair") return submitPairInstall(container, form);
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
@@ -2071,7 +2072,7 @@ function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
   try {
-    createTire({
+    await createTire({
       vehicleId,
       brand,
       // The install form no longer asks for a model; the field stays null.
@@ -2096,7 +2097,7 @@ function submitInstall(container: HTMLElement, form: HTMLFormElement): void {
 }
 
 /** Paired install: two identical tires on one axle, one shared event. */
-function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void {
+async function submitPairInstall(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -2123,7 +2124,7 @@ function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void 
   }
 
   try {
-    createTirePair({
+    await createTirePair({
       vehicleId,
       brand,
       model: null,
@@ -2147,7 +2148,7 @@ function submitPairInstall(container: HTMLElement, form: HTMLFormElement): void 
   redraw(container);
 }
 
-function submitRotate(container: HTMLElement, form: HTMLFormElement): void {
+async function submitRotate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -2172,7 +2173,7 @@ function submitRotate(container: HTMLElement, form: HTMLFormElement): void {
   }
 
   try {
-    rotateVehicleTires({
+    await rotateVehicleTires({
       vehicleId,
       pattern,
       assignments,
@@ -2188,7 +2189,7 @@ function submitRotate(container: HTMLElement, form: HTMLFormElement): void {
   redraw(container);
 }
 
-function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
+async function submitReplace(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   const data = new FormData(form);
   const vehicleId = resolveVehicleId();
   if (!vehicleId) return fail(container, t("tires.noVehicle"));
@@ -2247,7 +2248,7 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
   }
 
   try {
-    replaceVehicleTires({
+    await replaceVehicleTires({
       vehicleId,
       replacements,
       eventDate: String(data.get("eventDate") ?? todayIso()),
@@ -2265,14 +2266,14 @@ function submitReplace(container: HTMLElement, form: HTMLFormElement): void {
   redraw(container);
 }
 
-function submitEdit(container: HTMLElement, form: HTMLFormElement): void {
+async function submitEdit(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.modal?.kind !== "edit") return;
   const tireId = state.modal.tireId;
   const data = new FormData(form);
   const brand = String(data.get("brand") ?? "").trim();
   if (brand === "") return fail(container, t("tires.errorGeneric"));
   try {
-    updateTire({
+    await updateTire({
       tireId,
       brand,
       // Model is not editable; keep whatever the tire already has.
@@ -2296,11 +2297,11 @@ function submitEdit(container: HTMLElement, form: HTMLFormElement): void {
   redraw(container);
 }
 
-function submitMove(container: HTMLElement, form: HTMLFormElement): void {
+async function submitMove(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.modal?.kind !== "move") return;
   const data = new FormData(form);
   try {
-    moveVehicleTire({
+    await moveVehicleTire({
       tireId: state.modal.tireId,
       toPosition: String(data.get("toPosition") ?? "") as TirePosition,
       eventDate: String(data.get("eventDate") ?? todayIso()),
@@ -2315,11 +2316,11 @@ function submitMove(container: HTMLElement, form: HTMLFormElement): void {
   redraw(container);
 }
 
-function submitDeactivate(container: HTMLElement, form: HTMLFormElement): void {
+async function submitDeactivate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.modal?.kind !== "deactivate") return;
   const data = new FormData(form);
   try {
-    deactivateVehicleTire({
+    await deactivateVehicleTire({
       tireId: state.modal.tireId,
       eventDate: String(data.get("eventDate") ?? todayIso()),
       odometerAtEvent: numberOrNull(data.get("odometerAtEvent")) ?? 0,
@@ -2334,11 +2335,11 @@ function submitDeactivate(container: HTMLElement, form: HTMLFormElement): void {
   redraw(container);
 }
 
-function submitReactivate(container: HTMLElement, form: HTMLFormElement): void {
+async function submitReactivate(container: HTMLElement, form: HTMLFormElement): Promise<void> {
   if (state.modal?.kind !== "reactivate") return;
   const data = new FormData(form);
   try {
-    reactivateVehicleTire({
+    await reactivateVehicleTire({
       tireId: state.modal.tireId,
       position: String(data.get("position") ?? "spare") as TirePosition,
       eventDate: String(data.get("eventDate") ?? todayIso()),
