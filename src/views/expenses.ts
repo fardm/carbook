@@ -259,9 +259,6 @@ function setActiveTab(tab: ExpenseTab, focus = false): void {
 }
 
 function resolveSelectedVehicleId(dataset: ReturnType<typeof store.get>): string | null {
-  if (state.selectedVehicleId && dataset.vehicles.some((v) => v.id === state.selectedVehicleId)) {
-    return state.selectedVehicleId;
-  }
   const defaultId = dataset.settings.defaultVehicleId;
   if (defaultId && dataset.vehicles.some((v) => v.id === defaultId)) return defaultId;
   return dataset.vehicles[0]?.id ?? null;
@@ -677,7 +674,9 @@ function bind(container: HTMLElement): void {
   });
   container.querySelectorAll<HTMLButtonElement>(".js-vehicle-option").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.selectedVehicleId = btn.dataset.vehicleId ?? null;
+      const id = btn.dataset.vehicleId ?? null;
+      state.selectedVehicleId = id;
+      if (id) store.update((draft) => { draft.settings.defaultVehicleId = id; });
       state.vehicleMenuOpen = false;
       state.trendSelectedStart = null;
       state.categorySelectedType = null;

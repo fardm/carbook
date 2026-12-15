@@ -696,7 +696,9 @@ function bind(container: HTMLElement): void {
   });
   container.querySelectorAll<HTMLButtonElement>(".js-vehicle-option").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.selectedVehicleId = btn.dataset.vehicleId ?? null;
+      const id = btn.dataset.vehicleId ?? null;
+      state.selectedVehicleId = id;
+      if (id) store.update((draft) => { draft.settings.defaultVehicleId = id; });
       state.vehicleMenuOpen = false;
       rerender();
     });

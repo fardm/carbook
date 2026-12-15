@@ -1732,7 +1732,10 @@ function bindListEvents(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>(".js-vehicle-option").forEach((button) => {
     button.addEventListener("click", () => {
       const id = button.dataset.vehicleId ?? null;
-      if (id) state.selectedVehicleId = id;
+      if (id) {
+        state.selectedVehicleId = id;
+        store.update((draft) => { draft.settings.defaultVehicleId = id; });
+      }
       state.vehicleMenuOpen = false;
       redraw(container);
     });

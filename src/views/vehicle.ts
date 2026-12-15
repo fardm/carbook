@@ -158,7 +158,7 @@ function vehicleRowHtml(vehicle: Vehicle, defaultVehicleId: string | null): stri
           aria-haspopup="menu" aria-expanded="${menuOpen}" aria-label="${t("vehicle.menuLabel")}">
           <span data-icon="more-vertical"></span>
         </button>
-        ${menuOpen ? cardMenuPopoverHtml(vehicle.id, isDefault) : ""}
+                 ${menuOpen ? cardMenuPopoverHtml(vehicle.id) : ""}
       </div>
     </section>
   `;
@@ -168,17 +168,13 @@ function vehicleRowHtml(vehicle: Vehicle, defaultVehicleId: string | null): stri
  * The default toggle is contextual: انتخاب به عنوان پیشفرض on non-default
  * cars, برداشتن از پیشفرض on the current default (there is always at most
  * one default vehicle). */
-function cardMenuPopoverHtml(vehicleId: string, isDefault: boolean): string {
+function cardMenuPopoverHtml(vehicleId: string): string {
   return `
     <div class="card-menu__backdrop js-menu-backdrop"></div>
     <div class="card-menu__popover" role="menu" aria-label="${t("vehicle.menuLabel")}">
       <button type="button" class="card-menu__item js-menu-edit" role="menuitem" data-id="${escHtml(vehicleId)}">
         <span data-icon="pencil"></span>
         ${t("vehicle.edit")}
-      </button>
-      <button type="button" class="card-menu__item js-menu-default" role="menuitem" data-id="${escHtml(vehicleId)}">
-        <span data-icon="star"></span>
-        ${isDefault ? t("vehicle.removeDefault") : t("vehicle.makeDefault")}
       </button>
       <div class="card-menu__divider" role="separator"></div>
       <button type="button" class="card-menu__item card-menu__item--danger js-menu-delete" role="menuitem" data-id="${escHtml(vehicleId)}">
@@ -251,17 +247,6 @@ function vehicleFormModalHtml(vehicle: Vehicle | null): string {
           <p class="field__hint">${t("vehicle.mileageHint")}</p>
           <p class="field__error" id="vehicle-error-mileage" hidden></p>
         </div>
-        ${!editing ? `
-        <div class="field vehicle-default-field">
-          <label class="toggle-row">
-            <span class="toggle-row__label">${t("vehicle.makeDefault")}</span>
-            <span class="toggle">
-              <input type="checkbox" name="makeDefault" value="1" role="switch" aria-label="${t("vehicle.makeDefault")}" />
-              <span class="toggle__track" aria-hidden="true"><span class="toggle__thumb"></span></span>
-            </span>
-          </label>
-          <p class="field__hint">${t("vehicle.makeDefaultHint")}</p>
-        </div>` : ""}
         <div class="form__actions vehicle-modal-actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>
           <button type="submit" class="btn btn--filled">${editing ? t("vehicle.saveChanges") : t("vehicle.saveVehicle")}</button>
@@ -381,16 +366,6 @@ function bind(container: HTMLElement): void {
       redraw(container);
     });
   });
-  container.querySelectorAll<HTMLButtonElement>(".js-menu-default").forEach((button) => {
-    button.addEventListener("click", () => {
-      const id = button.dataset.id ?? "";
-      state.menuVehicleId = null;
-      store.update((draft) => {
-        // Toggle: a default car can be removed, a regular car becomes default.
-        draft.settings.defaultVehicleId = draft.settings.defaultVehicleId === id ? null : id;
-      });
-    });
-  });
 
   // Re-render-safe value capture (decision 31 pattern).
   const modalForm = container.querySelector<HTMLFormElement>("#vehicle-modal-form");
@@ -431,7 +406,8 @@ function deleteVehicle(vehicleId: string): void {
     draft.tireEvents = draft.tireEvents.filter((event) => event.vehicleId !== vehicleId);
     draft.tireEventItems = draft.tireEventItems.filter((item) => !eventIds.has(item.tireEventId));
     if (draft.settings.defaultVehicleId === vehicleId) {
-      draft.settings.defaultVehicleId = null;
+      const remaining = draft.vehicles.filter((v) => v.id !== vehicleId);
+      draft.settings.defaultVehicleId = remaining[0]?.id ?? null;
     }
   });
 }
@@ -487,10 +463,6 @@ function submitVehicleForm(container: HTMLElement, form: HTMLFormElement): void 
     return;
   }
 
-  // Add — brand-new vehicle with the entered initial mileage. The optional
-  // «انتخاب به عنوان پیشفرض» toggle promotes the new car to the default used
-  // by the Services page (off by default).
-  const makeDefault = data.get("makeDefault") === "1";
   const vehicleId = createId();
   state.modal = null;
   state.formValues = {};
@@ -508,7 +480,8 @@ function submitVehicleForm(container: HTMLElement, form: HTMLFormElement): void 
       createdAt: now,
       updatedAt: now,
     });
-    if (makeDefault) {
+    // First/only vehicle becomes the active vehicle automatically.
+    if (draft.settings.defaultVehicleId == null || !draft.vehicles.some((v) => v.id === draft.settings.defaultVehicleId)) {
       draft.settings.defaultVehicleId = vehicleId;
     }
   });
