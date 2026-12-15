@@ -21,6 +21,7 @@ import {
   runReminderCheck,
 } from "./domain/reminder-checker";
 import { store } from "./state/store";
+import { escHtml } from "./ui/escape";
 import {
   WRITE_ERROR_EVENT,
   isAuthRequiredError,
@@ -33,14 +34,51 @@ import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/components.css";
 
+let vehiclePickerOpen = false;
+
+function vehiclePickerHtml(): string {
+  const dataset = store.get();
+  const activeId = dataset.settings.defaultVehicleId;
+  const active = dataset.vehicles.find((v) => v.id === activeId) ?? dataset.vehicles[0] ?? null;
+  const label = active ? escHtml(active.name) : t("vehicle.noVehicles");
+  return `
+    <div class="nav__vehicle-picker ${vehiclePickerOpen ? "is-open" : ""}">
+      <button type="button" class="nav__vehicle-picker__trigger js-vehicle-picker-toggle"
+        aria-expanded="${vehiclePickerOpen}" aria-haspopup="listbox">
+        <span class="nav__vehicle-picker__label">${label}</span>
+        <span data-icon="chevron-down" aria-hidden="true"></span>
+      </button>
+      <div class="nav__vehicle-picker__menu" role="listbox">
+        ${dataset.vehicles
+          .map(
+            (v) => `
+            <button type="button" class="nav__vehicle-picker__option ${v.id === active?.id ? "is-active" : ""}"
+              data-id="${escHtml(v.id)}" role="option" aria-selected="${v.id === active?.id}">
+              ${escHtml(v.name)}
+            </button>`,
+          )
+          .join("")}
+        <a class="nav__vehicle-picker__option nav__vehicle-picker__add" href="#/vehicle">
+          <span data-icon="plus" aria-hidden="true"></span>
+          ${t("vehicle.addVehicle")}
+        </a>
+      </div>
+    </div>
+  `;
+}
+
 function renderNav(): void {
   const nav = document.getElementById("app-nav");
   if (!nav) return;
-  // Desktop-only brand header (logo + app name at the top of the sidebar;
-  // hidden on mobile where the .app-bar header shows it instead). Items
-  // live in an inner .nav__list so the mobile bottom bar and the desktop
-  // sidebar can size/lay them out independently of the shell (the desktop
-  // <nav> keeps height: 100dvh while .nav__list is content-sized).
+  const vehicleRoutes = navRoutes.filter((r) =>
+    ["maintenance", "repairs", "tires", "reminders", "expenses"].includes(r.id),
+  );
+  const generalRoutes = navRoutes.filter((r) => ["vehicle", "settings"].includes(r.id));
+  const routeItem = (route: (typeof navRoutes)[number]) => `
+    <a class="nav__item" href="#${route.hash}" data-route="${route.id}">
+      <span data-icon="${route.icon}"></span>
+      <span>${t(`nav.${route.id}` as const)}</span>
+    </a>`;
   nav.innerHTML = `
     <div class="nav__brand">
       <img class="app-bar__icon" src="/favicon.svg" alt="" width="24" height="24" />
@@ -49,7 +87,23 @@ function renderNav(): void {
         <span class="app-bar__subtitle" id="nav-brand-subtitle"></span>
       </span>
     </div>
-    <div class="nav__list">
+    ${vehiclePickerHtml()}
+    <div class="nav__sections">
+      <section class="nav__section">
+        <div class="nav__section-title">${t("nav.vehicleSection")}</div>
+        <div class="nav__list nav__list--desktop">
+          ${vehicleRoutes.map(routeItem).join("")}
+        </div>
+      </section>
+      <section class="nav__section">
+        <div class="nav__section-title">${t("nav.generalSection")}</div>
+        <div class="nav__list nav__list--desktop">
+          ${generalRoutes.map(routeItem).join("")}
+          ${navAccountItemHtml()}
+        </div>
+      </section>
+    </div>
+    <div class="nav__list nav__list--mobile nav__list">
       ${navRoutes
         .map(
           (route) => `
@@ -69,6 +123,16 @@ function renderNav(): void {
     </div>
   `;
   applyIcons();
+  bindVehiclePicker();
+  // Keep the desktop vehicle picker in sync with store changes (add/delete/active).
+  store.subscribe(() => {
+    const picker = document.querySelector<HTMLElement>(".nav__vehicle-picker");
+    if (picker) {
+      picker.outerHTML = vehiclePickerHtml();
+      applyIcons();
+      bindVehiclePicker();
+    }
+  });
   // Mobile-only slide-in menu with the full navigation list (no-op on desktop,
   // where CSS hides it).
   mountNavDrawer();
@@ -124,6 +188,42 @@ function render(): void {
   disposeView = renderView(routeId, container) ?? undefined;
   setActiveNav(routeId);
   applyIcons();
+}
+
+function bindVehiclePicker(): void {
+  document.querySelectorAll<HTMLButtonElement>(".js-vehicle-picker-toggle").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      vehiclePickerOpen = !vehiclePickerOpen;
+      const picker = button.closest<HTMLElement>(".nav__vehicle-picker");
+      if (picker) {
+        picker.classList.toggle("is-open", vehiclePickerOpen);
+        button.setAttribute("aria-expanded", String(vehiclePickerOpen));
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>(".nav__vehicle-picker__option[data-id]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const id = button.dataset.id ?? null;
+      if (id) {
+        store.update((draft) => {
+          draft.settings.defaultVehicleId = id;
+        });
+      }
+      vehiclePickerOpen = false;
+      const picker = button.closest<HTMLElement>(".nav__vehicle-picker");
+      picker?.classList.remove("is-open");
+    });
+  });
+  document.addEventListener("click", (event) => {
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest(".nav__vehicle-picker")) {
+      if (vehiclePickerOpen) {
+        vehiclePickerOpen = false;
+        document.querySelectorAll<HTMLElement>(".nav__vehicle-picker").forEach((p) => p.classList.remove("is-open"));
+      }
+    }
+  });
 }
 
 /** Re-renders ONLY the navigation (auth state changes the account item;

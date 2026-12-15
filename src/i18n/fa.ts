@@ -20,6 +20,9 @@ export const fa = {
     account: "حساب کاربری",
     accountGuest: "ورود | ثبت‌نام",
     more: "بیشتر",
+    vehicleSection: "خودرو",
+    generalSection: "عمومی",
+    activeVehicle: "خودروی فعال",
   },
   account: {
     title: "حساب کاربری",
