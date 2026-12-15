@@ -11,7 +11,6 @@ import {
   onNavAccountClicked,
   closeAccountModal,
 } from "./ui/account";
-import { mountNavDrawer, openNavDrawer } from "./ui/nav-drawer";
 import { mountMoreSheet, openMoreSheet } from "./ui/nav-more-sheet";
 import { auth } from "./supabase/auth";
 import { initializeDataSource } from "./supabase/data-source";
@@ -94,9 +93,6 @@ function renderNav(): void {
       bindVehiclePicker();
     }
   });
-  // Mobile-only slide-in menu with the full navigation list (no-op on desktop,
-  // where CSS hides it).
-  mountNavDrawer();
   // Vehicle picker in the desktop header (hidden on mobile).
   const headerPicker = document.getElementById("app-bar-vehicle-picker");
   if (headerPicker) {
@@ -127,7 +123,7 @@ function setAppTitles(): void {
  * Routes that moved into the mobile «بیشتر» drawer. On the bottom bar their
  * entry is hidden, so the بیشتر button carries the active state instead.
  */
-const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["tires", "settings", "expenses", "account"];
+const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["reminders", "expenses", "settings", "account"];
 
 function setActiveNav(routeId: RouteId): void {
   document.querySelectorAll<HTMLElement>(".nav__item").forEach((item) => {
@@ -173,16 +169,7 @@ function refreshNavAccountItem(): void {
     accountItem.outerHTML = navAccountItemHtml();
   });
   applyIcons();
-  // The drawer shows the same account entry; refresh its label too.
-  mountNavDrawer();
   mountMoreSheet();
-}
-
-/** Wires the hamburger button (mobile) to open the nav drawer. */
-function bindHamburger(): void {
-  document.querySelectorAll<HTMLElement>(".js-hamburger").forEach((button) => {
-    button.addEventListener("click", () => openNavDrawer());
-  });
 }
 
 /** Wires the account nav button: authenticated → Account page, guest →
@@ -242,7 +229,6 @@ function boot(): void {
   renderNav();
   setAppTitles();
   bindNavAccount();
-  bindHamburger();
   render();
   window.addEventListener("hashchange", render);
   registerServiceWorker();

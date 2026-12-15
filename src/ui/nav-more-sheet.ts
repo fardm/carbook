@@ -1,7 +1,8 @@
 import { t } from "../i18n";
 import { applyIcons } from "./icons";
 import { navRoutes } from "./router";
-import { navAccountItemHtml, onNavAccountClicked } from "./account";
+import { onNavAccountClicked } from "./account";
+import { auth } from "../supabase/auth";
 
 const SHEET_ID = "nav-more-sheet";
 
@@ -19,7 +20,11 @@ function sheetContentHtml(): string {
       <div class="nav-more-sheet__handle" aria-hidden="true"></div>
       <div class="nav-more-sheet__list">
         ${routes.map(routeItem).join("")}
-        ${navAccountItemHtml()}
+        <button type="button" class="nav-more-sheet__item js-nav-account" data-route="account"
+          aria-label="${auth.getUser() ? t("nav.account") : t("nav.accountGuest")}">
+          <span data-icon="circle-user-round"></span>
+          <span>${auth.getUser() ? t("nav.account") : t("nav.accountGuest")}</span>
+        </button>
       </div>
     </div>
   `;
