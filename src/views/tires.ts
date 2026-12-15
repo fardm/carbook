@@ -82,6 +82,8 @@ interface TiresViewState {
   vehicleMenuOpen: boolean;
   /** Detail-page Operations menu is open (same pattern as the services page). */
   detailMenuOpen: boolean;
+  /** List-page Operations menu is open (rotate/replace). */
+  listMenuOpen: boolean;
   /** Inactive-tire row whose Operations menu is open. */
   inactiveMenuTireId: string | null;
   /** Inactive tire awaiting permanent-delete confirmation. */
@@ -102,6 +104,7 @@ const state: TiresViewState = {
   pairAxle: null,
   vehicleMenuOpen: false,
   detailMenuOpen: false,
+  listMenuOpen: false,
   inactiveMenuTireId: null,
   inactiveDeleteConfirmId: null,
   saving: false,
@@ -196,16 +199,12 @@ function listFabHtml(tireId: string | null): string {
       </div>`;
   }
   const hasVehicle = store.get().vehicles.length > 0;
+  const open = state.listMenuOpen;
   return `
-    <div class="fab-bar fab-bar--page tire-fab">
-      <button type="button" class="btn btn--secondary js-rotate" ${hasVehicle ? "" : "disabled"}
-        aria-label="${t("tires.rotate")}">
-        <span data-icon="refresh-cw"></span><span class="tire-fab__label">${t("tires.rotate")}</span>
-      </button>
-      <button type="button" class="btn btn--secondary js-replace" ${hasVehicle ? "" : "disabled"}
-        aria-label="${t("tires.replace")}">
-        <span data-icon="replace"></span><span class="tire-fab__label">${t("tires.replace")}</span>
-      </button>
+    <div class="fab-bar fab-bar--detail tire-fab">
+      <div class="fab-menu fab-menu--up${open ? " fab-menu--open" : ""}">
+        ${tiresListOperationsMenuHtml(open, hasVehicle)}
+      </div>
     </div>
   `;
 }
@@ -253,12 +252,9 @@ function tiresListHtml(): string {
       <div class="services-toolbar tire-toolbar">
         ${tireVehicleGroupHtml(dataset, vehicleId)}
         <div class="page-header__actions tire-page-actions">
-          <button type="button" class="btn btn--secondary js-rotate">
-            <span data-icon="refresh-cw"></span>${t("tires.rotate")}
-          </button>
-          <button type="button" class="btn btn--secondary js-replace">
-            <span data-icon="replace"></span>${t("tires.replace")}
-          </button>
+          <div class="fab-menu fab-menu--topbar${state.listMenuOpen ? " fab-menu--open" : ""}">
+            ${tiresListOperationsMenuHtml(state.listMenuOpen, true)}
+          </div>
         </div>
       </div>
     </div>
@@ -1899,6 +1895,13 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLElement>(".js-detail-menu-close").forEach((element) => {
     element.addEventListener("click", () => setTireMenuOpen(container, false));
   });
+  // List-page Operations menu (rotate/replace) — same pattern as the detail menu.
+  container.querySelectorAll<HTMLButtonElement>(".js-list-menu-toggle").forEach((button) => {
+    button.addEventListener("click", () => setTireListMenuOpen(container, !state.listMenuOpen));
+  });
+  container.querySelectorAll<HTMLElement>(".js-list-menu-close").forEach((element) => {
+    element.addEventListener("click", () => setTireListMenuOpen(container, false));
+  });
   // A tire can only be added by clicking an empty slot in the schematic.
   container.querySelectorAll<HTMLButtonElement>(".js-install-slot").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1915,6 +1918,7 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>(".js-rotate").forEach((button) => {
     button.addEventListener("click", () => {
       closeForm();
+      state.listMenuOpen = false;
       state.modal = { kind: "rotate" };
       redraw(container);
     });
@@ -1922,6 +1926,7 @@ function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>(".js-replace").forEach((button) => {
     button.addEventListener("click", () => {
       closeForm();
+      state.listMenuOpen = false;
       state.replaceSelection = [];
       state.replacePairMode = false;
       state.modal = { kind: "replace" };
@@ -2332,12 +2337,48 @@ function inactiveTireOperationsMenuHtml(tire: Tire, open: boolean): string {
     </button>`;
 }
 
+function tiresListOperationsMenuHtml(open: boolean, hasVehicle: boolean): string {
+  const disabled = hasVehicle ? "" : "disabled";
+  return `
+    <div class="card-menu__backdrop js-list-menu-close"></div>
+    <div class="fab-menu__actions" role="menu" aria-label="${t("tires.operations")}">
+      <button type="button" class="card-menu__item fab-menu__action js-rotate" role="menuitem" ${disabled} style="--fab-stagger: 1">
+        <span data-icon="refresh-cw" aria-hidden="true"></span>
+        ${t("tires.rotate")}
+      </button>
+      <button type="button" class="card-menu__item fab-menu__action js-replace" role="menuitem" ${disabled} style="--fab-stagger: 0">
+        <span data-icon="replace" aria-hidden="true"></span>
+        ${t("tires.replace")}
+      </button>
+    </div>
+    <button type="button" class="btn btn--filled fab-menu__toggle js-list-menu-toggle"
+      aria-haspopup="menu" aria-expanded="${open}"
+      aria-label="${t("tires.operations")}">
+      <span class="fab-menu__toggle-icon" aria-hidden="true">
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--open" data-icon="x"></span>
+        <span class="fab-menu__toggle-ico fab-menu__toggle-ico--closed" data-icon="settings-2"></span>
+      </span>
+      ${t("tires.operations")}
+    </button>
+  `;
+}
+
 function setTireMenuOpen(container: HTMLElement, open: boolean): void {
   state.detailMenuOpen = open;
   container.querySelectorAll<HTMLElement>(".fab-menu").forEach((menu) => {
     menu.classList.toggle("fab-menu--open", open);
   });
   container.querySelectorAll<HTMLButtonElement>(".js-detail-menu-toggle").forEach((button) => {
+    button.setAttribute("aria-expanded", String(open));
+  });
+}
+
+function setTireListMenuOpen(container: HTMLElement, open: boolean): void {
+  state.listMenuOpen = open;
+  container.querySelectorAll<HTMLElement>(".fab-menu").forEach((menu) => {
+    menu.classList.toggle("fab-menu--open", open);
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-list-menu-toggle").forEach((button) => {
     button.setAttribute("aria-expanded", String(open));
   });
 }
