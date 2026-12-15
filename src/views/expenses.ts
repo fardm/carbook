@@ -209,7 +209,6 @@ function expensesViewHtml(): string {
   return `
     <div class="page-header expenses-header">
       <h1 class="view-title">${t("view.expenses.title")}</h1>
-      ${vehicleMenuHtml(dataset, vehicleId)}
     </div>
     ${expensesTabsHtml()}
     <div class="expenses-panel ${state.activeTab === "table" ? "expenses-panel--fab" : ""}" role="tabpanel" id="expense-panel-${state.activeTab}" aria-labelledby="expense-tab-${state.activeTab}">
@@ -290,32 +289,6 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>): string {
       ${addButton}
     </div>
   </div>`;
-}
-
-function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
-  const selectedVehicle = dataset.vehicles.find((v) => v.id === selectedId) ?? null;
-  const triggerLabel = selectedVehicle ? escHtml(selectedVehicle.name) : escHtml("خودرو");
-  const disabled = dataset.vehicles.length === 0;
-  const items = dataset.vehicles
-    .map(
-      (vehicle) => `
-        <button type="button" class="card-menu__item js-vehicle-option" data-vehicle-id="${escHtml(vehicle.id)}" aria-pressed="${vehicle.id === selectedId}">
-          ${escHtml(vehicle.name)}
-          ${vehicle.id === selectedId ? `<span class="card-menu__check" aria-hidden="true" data-icon="circle-check"></span>` : ""}
-        </button>`,
-    )
-    .join("");
-  return `
-    <div class="vehicle-menu${state.vehicleMenuOpen ? " vehicle-menu--open" : ""}">
-      ${state.vehicleMenuOpen ? `<div class="card-menu__backdrop js-vehicle-menu-close"></div>` : ""}
-      <button type="button" class="btn btn--secondary vehicle-menu__trigger js-vehicle-menu-toggle" aria-haspopup="true" aria-expanded="${state.vehicleMenuOpen}" ${disabled ? "disabled" : ""}>
-        <span data-icon="car" aria-hidden="true"></span>
-        <span class="vehicle-menu__label">${triggerLabel}</span>
-        <span class="vehicle-menu__chevron" data-icon="chevron-right" aria-hidden="true"></span>
-      </button>
-      ${state.vehicleMenuOpen ? `<div class="card-menu__popover vehicle-menu__popover" role="menu">${items}</div>` : ""}
-    </div>
-  `;
 }
 
 function typeFilterMenuHtml(disabled = false): string {

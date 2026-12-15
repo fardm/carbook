@@ -387,7 +387,7 @@ function servicesListHtml(): string {
   const filteredActive = query ? active.filter((item) => matchesTitle(item.name, query)) : active;
   const filteredInactive = query ? inactive.filter((item) => matchesTitle(item.name, query)) : inactive;
 
-  const toolbar = servicesToolbarHtml(dataset, vehicleId);
+  const toolbar = servicesToolbarHtml(dataset);
   const body =
     dataset.vehicles.length === 0
       ? servicesNoVehicleHtml()
@@ -413,7 +413,7 @@ function servicesListHtml(): string {
   `;
 }
 
-function servicesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
+function servicesToolbarHtml(dataset: ReturnType<typeof store.get>): string {
   const noVehicles = dataset.vehicles.length === 0;
   const addButton = `
     <button type="button" class="btn btn--filled js-add-service services-toolbar__add"
@@ -432,49 +432,7 @@ function servicesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
       aria-pressed="${state.searchOpen}" aria-label="جستجو">
       <span data-icon="search"></span>
     </button>`;
-  return `<div class="services-toolbar ${state.searchOpen ? "is-search-open" : ""}"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchToggle}${searchField}</div>${addButton}</div>`;
-}
-
-/** Vehicle picker button + popover for the toolbar — mirrors sortMenuHtml(). */
-function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
-  const selectedVehicle = dataset.vehicles.find((v) => v.id === selectedId) ?? null;
-  const triggerLabel = selectedVehicle
-    ? escHtml(selectedVehicle.name)
-    : escHtml(t("services.vehicleLabel"));
-  const disabled = dataset.vehicles.length === 0;
-
-  const items = dataset.vehicles
-    .map(
-      (vehicle) => `
-        <button type="button" class="card-menu__item js-vehicle-option"
-          data-vehicle-id="${escHtml(vehicle.id)}"
-          aria-pressed="${vehicle.id === selectedId}">
-          ${escHtml(vehicle.name)}
-          ${vehicle.id === selectedId
-            ? `<span class="card-menu__check" aria-hidden="true" data-icon="circle-check"></span>`
-            : ""}
-        </button>`,
-    )
-    .join("");
-
-  return `
-    <div class="vehicle-menu${state.vehicleMenuOpen ? " vehicle-menu--open" : ""}">
-      ${state.vehicleMenuOpen ? `<div class="card-menu__backdrop js-vehicle-menu-close"></div>` : ""}
-      <button type="button" class="btn btn--secondary vehicle-menu__trigger js-vehicle-menu-toggle"
-        aria-haspopup="true" aria-expanded="${state.vehicleMenuOpen}"
-        aria-label="${escHtml(t("services.vehicleLabel"))}"
-        ${disabled ? "disabled" : ""}>
-        <span data-icon="car" aria-hidden="true"></span>
-        ${triggerLabel}
-        <span class="vehicle-menu__chevron" data-icon="chevron-right" aria-hidden="true"></span>
-      </button>
-      ${state.vehicleMenuOpen
-        ? `<div class="card-menu__popover vehicle-menu__popover" role="menu">
-            ${items}
-           </div>`
-        : ""}
-    </div>
-  `;
+  return `<div class="services-toolbar ${state.searchOpen ? "is-search-open" : ""}"><div class="services-toolbar__controls">${sortMenuHtml(noVehicles)}${searchToggle}${searchField}</div>${addButton}</div>`;
 }
 
 /** Sort button + dropdown popover for the active-services list. */
