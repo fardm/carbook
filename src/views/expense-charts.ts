@@ -30,6 +30,14 @@ function faPercent(percent: number): string {
   return `${faNum(Math.round(percent * 10) / 10)}٪`;
 }
 
+const faAxisNumber = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 4 });
+
+/** Display-only conversion of an amount (toman) to millions for the y axis.
+ * The real values and chart calculations stay untouched. */
+function formatAxisMillion(value: number): string {
+  return faAxisNumber.format(value / 1_000_000);
+}
+
 function rangeControlHtml(kind: "trend" | "category", current: ChartRange): string {
   return `<div class="segmented expenses-range" role="group" aria-label="بازه زمانی">
     ${CHART_RANGES.map(
@@ -78,15 +86,23 @@ export function trendPanelHtml(
 
   const { buckets, granularity } = series;
   const left = 16;
-  const right = 76;
-  const top = 20;
+  const top = 24;
   const bottom = 40;
+  const n = buckets.length;
+  const maxValue = Math.max(...buckets.map((b) => b.total), 0);
+
+  // Y axis ticks in million tomans (display only), with a whole-million step
+  // so labels are round numbers (e.g. 12, not 12.5). Data stays untouched.
+  const ticks = 4;
+  const tickStepMillion = Math.max(1, niceCeil(maxValue / 1_000_000 / ticks));
+  const yMax = tickStepMillion * ticks * 1_000_000;
+  const tickValues = Array.from({ length: ticks + 1 }, (_, i) => tickStepMillion * 1_000_000 * i);
+  const tickLabels = tickValues.map((value) => formatAxisMillion(value));
+  const labelChars = Math.max(...tickLabels.map((label) => label.length), 1);
+  const right = Math.max(30, Math.ceil(labelChars * 6.2) + 10);
   const plotW = TREND_W - left - right;
   const plotH = TREND_H - top - bottom;
   const baseY = top + plotH;
-  const n = buckets.length;
-  const maxValue = Math.max(...buckets.map((b) => b.total), 0);
-  const yMax = niceCeil(maxValue);
   const xAt = (index: number): number =>
     n === 1 ? left + plotW / 2 : left + (index / (n - 1)) * plotW;
   const yAt = (value: number): number => top + plotH - (value / yMax) * plotH;
@@ -97,14 +113,13 @@ export function trendPanelHtml(
     y: yAt(bucket.total),
   }));
 
-  // Horizontal grid + value labels (y labels on the right for RTL).
-  const ticks = 4;
-  const gridHtml = Array.from({ length: ticks + 1 }, (_, i) => {
-    const value = (yMax / ticks) * i;
+  // Horizontal grid + value labels, flush with the right edge of the card.
+  const gridHtml = tickValues.map((value, i) => {
     const y = yAt(value);
-    return `<line class="expense-trend__grid" x1="${left}" y1="${y.toFixed(1)}" x2="${TREND_W - right}" y2="${y.toFixed(1)}" />
-      <text class="expense-trend__axis-label" x="${TREND_W - right + 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="start">${faNum(Math.round(value))}</text>`;
+    return `<line class="expense-trend__grid" x1="${left}" y1="${y.toFixed(1)}" x2="${(TREND_W - right).toFixed(1)}" y2="${y.toFixed(1)}" />
+      <text class="expense-trend__axis-label" x="${TREND_W - 2}" y="${(y + 3.5).toFixed(1)}" text-anchor="end">${tickLabels[i]}</text>`;
   }).join("");
+  const axisUnitHtml = `<text class="expense-trend__axis-unit" x="${TREND_W - 2}" y="11" text-anchor="end">میلیون تومان</text>`;
 
   // Sparse x labels so the axis never crowds.
   const labelCount = Math.min(5, n);
@@ -197,6 +212,7 @@ export function trendPanelHtml(
       </div>
       <div class="expense-trend">
         <svg class="expense-trend__svg" viewBox="0 0 ${TREND_W} ${TREND_H}" role="img" aria-label="نمودار روند هزینه‌ها در طول زمان">
+          ${axisUnitHtml}
           ${gridHtml}
           ${areaPath ? `<path class="expense-trend__area" d="${areaPath}" />` : ""}
           ${n > 1 ? `<path class="expense-trend__line" d="${linePath}" />` : ""}
@@ -272,13 +288,6 @@ export function categoryPanelHtml(
 
   const detailsHtml = selected
     ? `<section class="expenses-category-details expenses-cat--${selected.type}">
-        <div class="expenses-category-details__head">
-          <span class="expenses-legend__icon" data-icon="${selected.icon}" aria-hidden="true"></span>
-          <div class="expenses-category-details__title">
-            <strong>${escHtml(selected.label)}</strong>
-            <span>${faPercent(selected.percent)} از مجموع هزینه‌ها</span>
-          </div>
-        </div>
         <div class="expenses-chart__detail">
           <div class="expenses-chart__detail-item">
             <span class="expenses-chart__detail-label">مبلغ</span>

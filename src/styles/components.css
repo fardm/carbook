@@ -4716,6 +4716,19 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   white-space: nowrap;
   cursor: pointer;
   background: transparent;
+  transition: background-color var(--md-motion-duration-short) var(--md-motion-easing),
+    border-color var(--md-motion-duration-short) var(--md-motion-easing),
+    color var(--md-motion-duration-short) var(--md-motion-easing);
+}
+
+.expenses-range .segmented__option--active {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+  color: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.expenses-range .segmented__option--active:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
 }
 
 .expenses-chart__card {
@@ -4799,7 +4812,15 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   fill: var(--md-sys-color-on-surface-variant);
   font-size: 10px;
   font-family: var(--md-font-family);
-  direction: rtl;
+  direction: ltr;
+}
+
+.expense-trend__axis-unit {
+  fill: var(--md-sys-color-on-surface-variant);
+  font-size: 9px;
+  font-family: var(--md-font-family);
+  direction: ltr;
+  opacity: 0.85;
 }
 
 .expense-trend__line {
@@ -5034,27 +5055,6 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   border-top: 1px solid var(--md-sys-color-outline-variant);
 }
 
-.expenses-category-details__head {
-  display: flex;
-  align-items: center;
-  gap: var(--md-space-3);
-}
-
-.expenses-category-details__title {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.expenses-category-details__title strong {
-  font-size: var(--md-typescale-body-large);
-}
-
-.expenses-category-details__title span {
-  font-size: var(--md-typescale-label-medium);
-  color: var(--md-sys-color-on-surface-variant);
-}
-
 .expenses-category-details .expenses-chart__detail {
   margin-top: var(--md-space-3);
 }
@@ -5063,8 +5063,38 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   list-style: none;
   margin: var(--md-space-3) 0 0;
   padding: 0;
+  padding-inline-end: 8px;
   max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.expenses-category-list::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.expenses-category-list::-webkit-scrollbar-track,
+.expenses-category-list::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.expenses-category-list::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: var(--md-shape-full);
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 26%, transparent);
+  background-clip: content-box;
+}
+
+.expenses-category-list::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 46%, transparent);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .expenses-category-list {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 30%, transparent) transparent;
+  }
 }
 
 .expenses-category-list__row {
