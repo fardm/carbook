@@ -12,6 +12,7 @@ import {
   closeAccountModal,
 } from "./ui/account";
 import { mountNavDrawer, openNavDrawer } from "./ui/nav-drawer";
+import { mountMoreSheet, openMoreSheet } from "./ui/nav-more-sheet";
 import { auth } from "./supabase/auth";
 import { initializeDataSource } from "./supabase/data-source";
 import { renderView } from "./views";
@@ -103,6 +104,8 @@ function renderNav(): void {
     applyIcons();
     bindVehiclePicker();
   }
+  // Bottom sheet for the mobile «بیشتر» menu.
+  mountMoreSheet();
 }
 
 /** Fills the mobile header and desktop sidebar brand (main title +
@@ -172,6 +175,7 @@ function refreshNavAccountItem(): void {
   applyIcons();
   // The drawer shows the same account entry; refresh its label too.
   mountNavDrawer();
+  mountMoreSheet();
 }
 
 /** Wires the hamburger button (mobile) to open the nav drawer. */
@@ -193,7 +197,7 @@ function bindNavAccount(): void {
       onNavAccountClicked();
     }
     if (target.closest(".js-nav-more")) {
-      openNavDrawer();
+      openMoreSheet();
     }
   });
 }
