@@ -55,6 +55,7 @@ interface RepairsViewState {
   vehicleMenuOpen: boolean;
   sortMode: SortMode;
   searchQuery: string;
+  searchOpen: boolean;
   sortMenuOpen: boolean;
   detailMenuOpen: boolean;
 }
@@ -75,6 +76,7 @@ const state: RepairsViewState = {
   vehicleMenuOpen: false,
   sortMode: readSortPreference(REPAIR_SORT_KEY, REPAIR_SORT_MODES, "serviceDateNewest") as SortMode,
   searchQuery: "",
+  searchOpen: false,
   sortMenuOpen: false,
   detailMenuOpen: false,
 };
@@ -204,7 +206,12 @@ function repairsToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: s
       <input class="list-search__input js-search-input" type="search"
         placeholder="جستجو..." value="${escHtml(state.searchQuery)}" />
     </div>`;
-  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchField}</div>${addButton}</div>`;
+  const searchToggle = `
+    <button type="button" class="btn btn--secondary search-toggle js-search-toggle ${state.searchOpen ? "is-active" : ""}"
+      aria-pressed="${state.searchOpen}" aria-label="جستجو">
+      <span data-icon="search"></span>
+    </button>`;
+  return `<div class="services-toolbar ${state.searchOpen ? "is-search-open" : ""}"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchToggle}${searchField}</div>${addButton}</div>`;
 }
 
 function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
@@ -723,6 +730,16 @@ function bind(container: HTMLElement): void {
     const next = container.querySelector<HTMLInputElement>(".js-search-input");
     next?.focus();
     if (cursor != null) next?.setSelectionRange(cursor, cursor);
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-search-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.searchOpen = !state.searchOpen;
+      rerender();
+      if (state.searchOpen) {
+        const next = container.querySelector<HTMLInputElement>(".js-search-input");
+        next?.focus();
+      }
+    });
   });
 
   // detail operations menu

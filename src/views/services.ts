@@ -136,6 +136,8 @@ interface ServicesViewState {
   sortMode: SortMode;
   /** Minimal title search query for the services list. */
   searchQuery: string;
+  /** Whether the mobile search field is expanded. */
+  searchOpen: boolean;
   /** Sort dropdown popover is open on the list page. */
   sortMenuOpen: boolean;
   /** Vehicle picker popover is open on the list page. */
@@ -165,6 +167,7 @@ const state: ServicesViewState = {
   historyOpen: false,
   sortMode: readSortPreference(SERVICE_SORT_KEY, SERVICE_SORT_MODES, "healthBest") as SortMode,
   searchQuery: "",
+  searchOpen: false,
   sortMenuOpen: false,
   vehicleMenuOpen: false,
   detailMenuOpen: false,
@@ -424,7 +427,12 @@ function servicesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
       <input class="list-search__input js-search-input" type="search"
         placeholder="جستجو..." value="${escHtml(state.searchQuery)}" />
     </div>`;
-  return `<div class="services-toolbar"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchField}</div>${addButton}</div>`;
+  const searchToggle = `
+    <button type="button" class="btn btn--secondary search-toggle js-search-toggle ${state.searchOpen ? "is-active" : ""}"
+      aria-pressed="${state.searchOpen}" aria-label="جستجو">
+      <span data-icon="search"></span>
+    </button>`;
+  return `<div class="services-toolbar ${state.searchOpen ? "is-search-open" : ""}"><div class="services-toolbar__controls">${vehicleMenuHtml(dataset, selectedId)}${sortMenuHtml(noVehicles)}${searchToggle}${searchField}</div>${addButton}</div>`;
 }
 
 /** Vehicle picker button + popover for the toolbar — mirrors sortMenuHtml(). */
@@ -1808,6 +1816,16 @@ function bindListEvents(container: HTMLElement): void {
     const next = container.querySelector<HTMLInputElement>(".js-search-input");
     next?.focus();
     if (cursor != null) next?.setSelectionRange(cursor, cursor);
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-search-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.searchOpen = !state.searchOpen;
+      redraw(container);
+      if (state.searchOpen) {
+        const next = container.querySelector<HTMLInputElement>(".js-search-input");
+        next?.focus();
+      }
+    });
   });
 }
 

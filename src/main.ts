@@ -93,7 +93,7 @@ function setAppTitles(): void {
  * Routes that moved into the mobile «بیشتر» drawer. On the bottom bar their
  * entry is hidden, so the بیشتر button carries the active state instead.
  */
-const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["tires", "settings", "account"];
+const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["tires", "settings", "expenses", "account"];
 
 function setActiveNav(routeId: RouteId): void {
   document.querySelectorAll<HTMLElement>(".nav__item").forEach((item) => {

@@ -210,6 +210,7 @@
    * The other routes live in the بیشتر drawer on mobile. */
   .nav .nav__list .nav__item[data-route="tires"],
   .nav .nav__list .nav__item[data-route="settings"],
+  .nav .nav__list .nav__item[data-route="expenses"],
   .nav .nav__list .nav__item--account {
     display: none;
   }

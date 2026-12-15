@@ -5138,3 +5138,37 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   text-align: center;
   gap: var(--md-space-3);
 }
+
+/* --- Mobile collapsible search + wrap for services/repairs/expenses toolbars --- */
+@media (max-width: 899.98px) {
+  .services-toolbar {
+    flex-wrap: wrap;
+  }
+  .services-toolbar__controls {
+    flex-wrap: wrap;
+    max-width: 100%;
+    gap: var(--md-space-2);
+  }
+  .services-toolbar__controls .list-search--compact {
+    display: none;
+  }
+  .services-toolbar.is-search-open .services-toolbar__controls .list-search--compact {
+    display: block;
+    flex-basis: 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+  .search-toggle {
+    display: inline-flex;
+  }
+  .search-toggle.is-active {
+    background-color: var(--md-sys-color-primary);
+    color: var(--md-sys-color-on-primary);
+    border-color: var(--md-sys-color-primary);
+  }
+}
+@media (min-width: 900px) {
+  .search-toggle {
+    display: none;
+  }
+}

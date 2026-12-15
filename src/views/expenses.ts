@@ -44,6 +44,7 @@ interface ExpensesViewState {
   customEnd: string;
   customOpen: boolean;
   searchQuery: string;
+  searchOpen: boolean;
   expenseForm: { mode: "add" } | { mode: "edit"; id: string } | null;
   expenseFormValues: Record<string, string>;
   expenseDeleteConfirm: string | null;
@@ -102,6 +103,7 @@ const state: ExpensesViewState = {
   customEnd: safeStorageGet(CUSTOM_END_KEY),
   customOpen: false,
   searchQuery: "",
+  searchOpen: false,
   expenseForm: null,
   expenseFormValues: {},
   expenseDeleteConfirm: null,
@@ -272,12 +274,18 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>): string {
       <input class="list-search__input js-search-input" type="search"
         placeholder="جستجو..." value="${escHtml(state.searchQuery)}" />
     </div>`;
+  const searchToggle = `
+    <button type="button" class="btn btn--secondary search-toggle js-search-toggle ${state.searchOpen ? "is-active" : ""}"
+      aria-pressed="${state.searchOpen}" aria-label="جستجو">
+      <span data-icon="search"></span>
+    </button>`;
   const addButton = `<button type="button" class="btn btn--filled js-add-expense services-toolbar__add" ${noVehicles ? "disabled" : ""}><span data-icon="plus"></span> ثبت هزینه جدید</button>`;
-  return `<div class="services-toolbar">
+  return `<div class="services-toolbar ${state.searchOpen ? "is-search-open" : ""}">
     <div class="services-toolbar__controls">
       ${typeFilterMenuHtml(noVehicles)}
       ${state.typeFilter === "other" ? categoryFilterMenuHtml(dataset, noVehicles) : ""}
       ${rangeMenuHtml(noVehicles)}
+      ${searchToggle}
       ${searchField}
     </div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -748,6 +756,16 @@ function bind(container: HTMLElement): void {
     const next = container.querySelector<HTMLInputElement>(".js-search-input");
     next?.focus();
     if (cursor != null) next?.setSelectionRange(cursor, cursor);
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-search-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.searchOpen = !state.searchOpen;
+      rerender();
+      if (state.searchOpen) {
+        const next = container.querySelector<HTMLInputElement>(".js-search-input");
+        next?.focus();
+      }
+    });
   });
 
   container.querySelectorAll<HTMLButtonElement>(".js-expense-open").forEach((btn) => {
