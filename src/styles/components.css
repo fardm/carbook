@@ -5286,3 +5286,30 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
 .vehicle-image-preview__actions {
   margin-top: var(--md-space-1);
 }
+
+/* Vehicle image preview inside the URL field */
+.vehicle-image-field {
+  position: relative;
+}
+.vehicle-image-field__input {
+  padding-left: 72px;
+}
+.vehicle-image-field .vehicle-image-preview {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+  min-height: 0;
+  width: 56px;
+  height: 40px;
+  pointer-events: none;
+}
+.vehicle-image-field .vehicle-image-preview__img,
+.vehicle-image-field .vehicle-image-preview__fallback {
+  width: 40px;
+  height: 40px;
+}
+.vehicle-image-field .vehicle-image-preview__status {
+  display: none;
+}

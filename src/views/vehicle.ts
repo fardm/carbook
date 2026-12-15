@@ -227,18 +227,16 @@ function vehicleFormModalHtml(vehicle: Vehicle | null): string {
         </div>
         <div class="field">
           <label class="field__label" for="vehicle-image-url">${t("vehicle.imageUrl")}</label>
-          <input class="field__input" id="vehicle-image-url" name="imageUrl" type="url"
-            value="${escHtml(field("imageUrl", () => vehicle?.imageUrl ?? null))}"
-            placeholder="${t("vehicle.imageUrlPlaceholder")}" />
-          <div class="vehicle-image-preview" id="vehicle-image-preview">
-            <img class="vehicle-image-preview__img" id="vehicle-image-preview-img" alt="" />
-            <span class="vehicle-image-preview__fallback" data-icon="car" aria-hidden="true"></span>
-            <span class="vehicle-image-preview__status" id="vehicle-image-preview-status"></span>
+          <div class="vehicle-image-field">
+            <div class="vehicle-image-preview" id="vehicle-image-preview">
+              <img class="vehicle-image-preview__img" id="vehicle-image-preview-img" alt="" />
+              <span class="vehicle-image-preview__fallback" data-icon="car" aria-hidden="true"></span>
+              <span class="vehicle-image-preview__status" id="vehicle-image-preview-status"></span>
+            </div>
+            <input class="field__input vehicle-image-field__input" id="vehicle-image-url" name="imageUrl" type="url"
+              value="${escHtml(field("imageUrl", () => vehicle?.imageUrl ?? null))}"
+              placeholder="${t("vehicle.imageUrlPlaceholder")}" />
           </div>
-          <div class="vehicle-image-preview__actions">
-            <button type="button" class="btn btn--text js-clear-vehicle-image">${t("vehicle.removeImage")}</button>
-          </div>
-          <p class="field__hint">${t("vehicle.imageUrlHint")}</p>
         </div>
         <div class="field">
           <label class="field__label" for="vehicle-year">${t("vehicle.year")}</label>

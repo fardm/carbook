@@ -202,7 +202,7 @@ begin
     r.id, uid, r.name, coalesce(r.is_default, false),
     coalesce(r.created_at, now()), coalesce(r.updated_at, now())
   from jsonb_populate_recordset(
-    null::public.expenseCategories, coalesce(p_dataset->'expenseCategories', '[]'::jsonb)
+    null::public.expense_categories, coalesce(p_dataset->'expenseCategories', '[]'::jsonb)
   ) as r;
 
   insert into public.expenses (
