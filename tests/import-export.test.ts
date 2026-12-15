@@ -565,3 +565,127 @@ describe("validateImportText — expense categories", () => {
     expect(validateImportText(textOf(uncategorized)).ok).toBe(true);
   });
 });
+
+describe("validateImportText — reminder tire references", () => {
+  function datasetWithReminder(tireId: string | null): Dataset {
+    const d = cloneValid();
+    d.tires = [
+      {
+        id: "t1",
+        vehicleId: "v1",
+        brand: "Michelin",
+        model: null,
+        dotCode: null,
+        installationDate: "2026-01-01",
+        installationOdometer: 1000,
+        purchasePrice: null,
+        expectedLifespanKm: 60000,
+        condition: "new",
+        previousKilometers: null,
+        currentPosition: "front_left",
+        status: "active",
+        notes: "",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    d.reminders = [
+      {
+        id: "r1",
+        vehicleId: "v1",
+        title: "یادآوری لاستیک",
+        description: "",
+        serviceId: null,
+        tireId,
+        syncWithService: false,
+        type: "date",
+        dueDate: "2027-01-01",
+        dueMileage: null,
+        notificationOffsets: [],
+        repeat: "none",
+        repeatWeekday: null,
+        repeatEveryKm: null,
+        enabled: true,
+        lastCompletedDate: null,
+        lastCompletedMileage: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    return d;
+  }
+
+  it("accepts a reminder linked to an existing tire", () => {
+    const result = validateImportText(textOf(datasetWithReminder("t1")));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.dataset.reminders[0].tireId).toBe("t1");
+  });
+
+  it("accepts a reminder with tireId null", () => {
+    expect(validateImportText(textOf(datasetWithReminder(null))).ok).toBe(true);
+  });
+
+  it("rejects a reminder linked to an unknown tire id", () => {
+    expectIssue(textOf(datasetWithReminder("ghost-tire")), "reminders[0].tireId", "unknownReference");
+  });
+});
+
+describe("validateImportText — conflicting expense aliases", () => {
+  function datasetWithExpense(): Dataset {
+    const d = cloneValid();
+    d.expenses = [
+      {
+        id: "e1",
+        vehicleId: "v1",
+        title: "کارواش",
+        amount: 150000,
+        notes: "توضیح",
+        description: "توضیح",
+        date: "2026-09-02",
+        categoryId: null,
+        createdAt: "2026-09-02T08:00:00.000Z",
+        updatedAt: "2026-09-02T09:00:00.000Z",
+      },
+    ];
+    return d;
+  }
+
+  it("accepts an identical duplicate under another alias and keeps one copy", () => {
+    const d = datasetWithExpense();
+    d.otherExpenses = JSON.parse(JSON.stringify(d.expenses));
+    const result = validateImportText(textOf(d));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.dataset.expenses).toHaveLength(1);
+    expect(result.dataset.otherExpenses).toHaveLength(1);
+  });
+
+  it("rejects a duplicate id whose semantic content differs", () => {
+    const d = datasetWithExpense();
+    const duplicate = JSON.parse(JSON.stringify(d.expenses[0])) as Dataset["expenses"][number];
+    duplicate.amount = 200000;
+    d.otherExpenses = [duplicate];
+    expectIssue(textOf(d), "otherExpenses[0].id", "conflictingDuplicate");
+  });
+
+  it("compares vehicleId, title, amount, notes, description, date, categoryId and timestamps", () => {
+    const variants: Array<[string, (row: Dataset["expenses"][number]) => void]> = [
+      ["vehicleId", (row) => { row.vehicleId = null; }],
+      ["title", (row) => { row.title = "دیگر"; }],
+      ["amount", (row) => { row.amount = 1; }],
+      ["notes", (row) => { row.notes = "متفاوت"; }],
+      ["description", (row) => { row.description = "متفاوت"; }],
+      ["date", (row) => { row.date = "2026-09-03"; }],
+      ["createdAt", (row) => { row.createdAt = "2026-09-02T08:00:01.000Z"; }],
+      ["updatedAt", (row) => { row.updatedAt = "2026-09-02T09:00:01.000Z"; }],
+    ];
+    for (const [, mutate] of variants) {
+      const d = datasetWithExpense();
+      const duplicate = JSON.parse(JSON.stringify(d.expenses[0])) as Dataset["expenses"][number];
+      mutate(duplicate);
+      d.otherExpenses = [duplicate];
+      expectIssue(textOf(d), "otherExpenses[0].id", "conflictingDuplicate");
+    }
+  });
+});

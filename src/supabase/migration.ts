@@ -41,11 +41,13 @@ export async function cloudAccountHasData(client: SupabaseClient, userId: string
     CLOUD_TABLES.maintenanceItems,
     CLOUD_TABLES.serviceHistory,
     CLOUD_TABLES.reminders,
-    // Tire rows mean the account already holds data too (the tire set is
-    // saved with the same dataset). Counting them keeps the transfer offer
-    // away from an account that is not really empty.
     CLOUD_TABLES.tires,
     CLOUD_TABLES.tireEvents,
+    CLOUD_TABLES.tireEventItems,
+    CLOUD_TABLES.repairs,
+    CLOUD_TABLES.repairHistory,
+    CLOUD_TABLES.expenses,
+    CLOUD_TABLES.expenseCategories,
   ] as const;
   for (const table of tables) {
     const { count, error } = await client
@@ -76,12 +78,27 @@ export async function migrateGuestDataToCloud(
     if (await cloudAccountHasData(client, userId)) {
       return { status: "conflict", counts, cloudAlreadyHasData: true };
     }
-    // Upload the whole guest envelope. idempotent upsert + deleteMissing;
-    // the local dataset is only ever READ here.
+    // Upload the whole guest dataset in ONE database transaction. The RPC
+    // re-checks emptiness atomically before deleting anything; the local
+    // dataset is only ever READ here.
     const repository = new SupabaseRepository(client, userId);
-    await repository.save(localDataset);
+    await repository.replaceDataset(localDataset, { requireEmpty: true });
     return { status: "migrated", counts };
-  } catch {
+  } catch (error) {
+    if (isAccountNotEmptyError(error)) {
+      return { status: "conflict", counts, cloudAlreadyHasData: true };
+    }
     return { status: "error", counts };
   }
+}
+
+/** True when the RPC refused because the account already holds data
+ * (`account_not_empty` raised inside the transaction). */
+function isAccountNotEmptyError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as Record<string, unknown>;
+  const text = [record.message, record.details, record.hint]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ");
+  return text.includes("account_not_empty");
 }

@@ -84,6 +84,7 @@ const ISSUE_KEYS: Record<ImportIssueKind, MessageKey> = {
   duplicateId: "settings.issue.duplicateId",
   unknownReference: "settings.issue.unknownReference",
   duplicateName: "settings.issue.duplicateName",
+  conflictingDuplicate: "settings.issue.conflictingDuplicate",
 };
 
 /** Show at most this many issues in the error list. */

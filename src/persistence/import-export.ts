@@ -26,6 +26,7 @@ export type ImportIssueKind =
   | "unsupportedVersion"
   | "duplicateId"
   | "duplicateName"
+  | "conflictingDuplicate"
   | "unknownReference";
 
 export interface ImportIssue {
@@ -190,11 +191,13 @@ export function validateImportText(text: string): ImportResult {
   validateMaintenanceItems(raw.maintenanceItems, vehicleIds, itemIds, issues);
 
   validateServiceHistory(raw.serviceHistory, vehicleIds, itemIds, issues);
-  validateReminders(raw.reminders, vehicleIds, itemIds, issues);
   validateSettings(raw.settings, vehicleIds, issues);
 
+  // Tires are validated before reminders so every reminder.tireId can be
+  // checked against the tire ids present in the SAME file.
   const tireIds = new Set<string>();
   validateTires(raw.tires, vehicleIds, tireIds, issues);
+  validateReminders(raw.reminders, vehicleIds, itemIds, tireIds, issues);
   const tireEventIds = new Set<string>();
   validateTireEvents(raw.tireEvents, vehicleIds, tireEventIds, issues);
   validateTireEventItems(raw.tireEventItems, tireIds, tireEventIds, issues);
@@ -214,10 +217,21 @@ export function validateImportText(text: string): ImportResult {
     );
   }
 
+  // Compare expense ids across ALL alias keys: an identical duplicate is
+  // accepted and merged once, a conflicting duplicate rejects the import.
+  const expensesById = new Map<string, { row: Record<string, unknown>; path: string }>();
   for (const key of EXPENSE_ALIAS_KEYS) {
     if (key in raw) {
       const seenIds = new Set<string>();
-      validateExpenses(raw[key], vehicleIds, expenseCategoryIds, seenIds, issues, key);
+      validateExpenses(
+        raw[key],
+        vehicleIds,
+        expenseCategoryIds,
+        seenIds,
+        issues,
+        key,
+        expensesById,
+      );
     }
   }
 
@@ -358,6 +372,7 @@ function validateReminders(
   raw: unknown,
   vehicleIds: Set<string>,
   itemIds: Set<string>,
+  tireIds: Set<string>,
   issues: ImportIssue[],
 ): void {
   const seenIds = new Set<string>();
@@ -372,8 +387,11 @@ function validateReminders(
       itemIds.has(v),
     );
     checkField(issues, row, "syncWithService", `${path}.syncWithService`, { type: "boolean" });
-    if ("tireId" in row) {
+    if ("tireId" in row && row.tireId != null) {
       checkField(issues, row, "tireId", `${path}.tireId`, { type: "string", allowNull: true });
+      if (isString(row.tireId) && (row.tireId === "" || !tireIds.has(row.tireId))) {
+        issues.push({ path: `${path}.tireId`, kind: "unknownReference" });
+      }
     }
     checkField(issues, row, "type", `${path}.type`, { type: "string", nonEmpty: true }, (v) =>
       (REMINDER_TYPES as readonly string[]).includes(v),
@@ -853,8 +871,11 @@ function validateExpenses(
   seenIds: Set<string>,
   issues: ImportIssue[],
   field: string = "expenses",
+  expensesById: Map<string, { row: Record<string, unknown>; path: string }> = new Map(),
 ): void {
   forEachRow(raw, field, issues, (row, path) => {
+    const id = typeof row.id === "string" && row.id !== "" ? row.id : null;
+    const duplicateInAlias = id != null && seenIds.has(id);
     checkId(row, path, seenIds, issues);
     checkVehicleField(row, path, vehicleIds, issues);
     checkField(issues, row, "title", `${path}.title`, { type: "string", nonEmpty: true });
@@ -867,6 +888,31 @@ function validateExpenses(
     checkCategoryReference(row, path, categoryIds, issues);
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
     checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
+
+    if (id != null && !duplicateInAlias) {
+      const first = expensesById.get(id);
+      if (!first) {
+        expensesById.set(id, { row, path });
+      } else if (expenseSemanticKey(first.row) !== expenseSemanticKey(row)) {
+        issues.push({ path: `${path}.id`, kind: "conflictingDuplicate" });
+      }
+    }
+  });
+}
+
+/** Meaningful fields compared for an expense id repeated across aliases. */
+function expenseSemanticKey(row: Record<string, unknown>): string {
+  const normalize = (value: unknown): unknown => (value === undefined ? null : value);
+  return JSON.stringify({
+    vehicleId: normalize(row.vehicleId),
+    title: normalize(row.title),
+    amount: normalize(row.amount),
+    notes: normalize(row.notes),
+    description: row.description === undefined ? "" : normalize(row.description),
+    date: normalize(row.date),
+    categoryId: normalize(row.categoryId),
+    createdAt: normalize(row.createdAt),
+    updatedAt: normalize(row.updatedAt),
   });
 }
 

@@ -13,6 +13,7 @@ import {
 } from "../src/supabase/data-source";
 import { setSupabaseOverride } from "../src/supabase/client";
 import { cloudAccountHasData, migrateGuestDataToCloud } from "../src/supabase/migration";
+import { SupabaseRepository } from "../src/supabase/repository";
 import { afterAuthenticated, renderAccount } from "../src/views/account";
 import {
   countDataset,
@@ -124,9 +125,39 @@ function fakeSupabase(options?: {
   loadError?: Error;
   storedSession?: SessionLike | null;
   sessionDelay?: number;
+  rpcError?: Error;
 }) {
   const tables = new Map<string, Array<Record<string, unknown>>>();
   const authCalls: Array<{ fn: string; args: unknown }> = [];
+  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  let rpcFailAfter: number | null = null;
+  const dataTables = [
+    "vehicles",
+    "maintenance_items",
+    "service_history",
+    "reminders",
+    "tires",
+    "tire_events",
+    "tire_event_items",
+    "repairs",
+    "repair_history",
+    "expenses",
+    "expense_categories",
+  ] as const;
+  const insertOrder: Array<[string, string]> = [
+    ["vehicles", "vehicles"],
+    ["maintenance_items", "maintenanceItems"],
+    ["service_history", "serviceHistory"],
+    ["tires", "tires"],
+    ["tire_events", "tireEvents"],
+    ["tire_event_items", "tireEventItems"],
+    ["reminders", "reminders"],
+    ["repairs", "repairs"],
+    ["repair_history", "repairHistory"],
+    ["expense_categories", "expenseCategories"],
+    ["expenses", "expenses"],
+    ["app_settings", "settings"],
+  ];
   // RLS emulation (auth.uid()): derived from the active session like the
   // real SDK; setAuthUser() overrides it for tests that drive auth state
   // directly without a stored session.
@@ -210,6 +241,84 @@ function fakeSupabase(options?: {
 
   const client = {
     from: (table: string) => builderFor(table, { count: false, single: false }),
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      if (fn !== "replace_user_dataset") {
+        return { data: null, error: { message: `unknown rpc: ${fn}` } };
+      }
+      if (options?.rpcError) return { data: null, error: options.rpcError };
+      const uid = currentAuthUid();
+      if (uid == null) return { data: null, error: { message: "not authenticated" } };
+      const snapshot = new Map<string, Array<Record<string, unknown>>>();
+      for (const [key, rows] of tables) snapshot.set(key, rows.map((row) => ({ ...row })));
+      let step = 0;
+      const maybeFail = () => {
+        if (rpcFailAfter !== null && rpcFailAfter === step) {
+          throw new Error(`injected rpc failure at step ${step}`);
+        }
+        step += 1;
+      };
+      try {
+        const dataset = (args.p_dataset ?? {}) as Record<string, unknown>;
+        const requireEmpty = args.p_require_empty === true;
+        if (requireEmpty) {
+          for (const table of dataTables) {
+            if ((tables.get(table) ?? []).some((row) => row.user_id === uid)) {
+              return { data: null, error: { message: "account_not_empty", code: "P0001" } };
+            }
+          }
+        }
+        maybeFail();
+        for (const table of [...dataTables, "app_settings"]) {
+          const list = tables.get(table) ?? [];
+          tables.set(table, list.filter((row) => row.user_id !== uid));
+        }
+        maybeFail();
+        for (const [table, key] of insertOrder) {
+          const rawRows = key === "settings" ? [dataset.settings] : dataset[key];
+          const rows = (Array.isArray(rawRows) ? rawRows : []).filter(
+            (row): row is Record<string, unknown> =>
+              typeof row === "object" && row !== null && !Array.isArray(row),
+          ) as Array<Record<string, unknown>>;
+          const stamped: Array<Record<string, unknown>> = rows.map((row) => ({
+            ...row,
+            user_id: uid,
+          }));
+          if (table === "reminders") {
+            const tireIds = new Set(
+              (tables.get("tires") ?? [])
+                .filter((row) => row.user_id === uid)
+                .map((row) => String(row.id)),
+            );
+            for (const row of stamped) {
+              if (row.tire_id != null && !tireIds.has(String(row.tire_id))) {
+                throw new Error("reminders_tire_id_fkey violation");
+              }
+            }
+          }
+          if (table === "expenses") {
+            const categoryIds = new Set(
+              (tables.get("expense_categories") ?? [])
+                .filter((row) => row.user_id === uid)
+                .map((row) => String(row.id)),
+            );
+            for (const row of stamped) {
+              if (row.category_id != null && !categoryIds.has(String(row.category_id))) {
+                throw new Error("expenses_category_id_fkey violation");
+              }
+            }
+          }
+          const existing = tables.get(table) ?? [];
+          tables.set(table, [...existing, ...stamped]);
+          maybeFail();
+        }
+        return { data: null, error: null };
+      } catch (error) {
+        tables.clear();
+        for (const [key, rows] of snapshot) tables.set(key, rows);
+        return { data: null, error: error instanceof Error ? error : new Error(String(error)) };
+      }
+    },
     auth: {
       getSession: vi.fn(async () => {
         if (sessionDelay > 0) await new Promise((resolve) => setTimeout(resolve, sessionDelay));
@@ -279,6 +388,12 @@ function fakeSupabase(options?: {
       merge("reminders", datasetToReminderRows(dataset, userId) as unknown as Array<Record<string, unknown>>);
       merge("app_settings", [datasetToSettingsRow(dataset, userId) as unknown as Record<string, unknown>]);
     },
+    rpcCalls,
+    setRpcFailAfter: (step: number | null) => {
+      rpcFailAfter = step;
+    },
+    snapshotTables: () =>
+      new Map(Array.from(tables.entries()).map(([key, rows]) => [key, rows.map((row) => ({ ...row }))])),
   };
 }
 
@@ -671,6 +786,200 @@ describe("local → account transfer offer", () => {
     expect(await cloudAccountHasData(supabase.client, USER)).toBe(false);
     supabase.seedDataset(vehicleNamed("داده"), USER);
     expect(await cloudAccountHasData(supabase.client, USER)).toBe(true);
+  });
+});
+
+describe("stage 3 — cloud emptiness and atomic migration", () => {
+  let idb: ReturnType<typeof installFakeIndexedDB>;
+  let supabase: ReturnType<typeof fakeSupabase>;
+
+  beforeEach(() => {
+    idb = installFakeIndexedDB();
+    supabase = fakeSupabase();
+    setSupabaseOverride(supabase.client);
+    resetDataSourceForTests();
+  });
+
+  afterEach(() => {
+    suppressUnused(supabase, idb);
+  });
+
+  function suppressUnused(..._values: unknown[]): void {
+    // Keep per-test setup symmetrical with the other suites.
+    void _values;
+  }
+
+  const cloudOnlyCases: Array<{
+    table: string;
+    row: (userId: string) => Record<string, unknown>;
+  }> = [
+    {
+      table: "expenses",
+      row: (userId) => ({
+        id: "11111111-1111-4111-8111-111111111111",
+        user_id: userId,
+        vehicle_id: null,
+        title: "کارواش",
+        amount: 1000,
+        notes: "",
+        date: "2026-01-02",
+        category_id: null,
+        created_at: "2026-01-02T00:00:00.000Z",
+        updated_at: "2026-01-02T00:00:00.000Z",
+      }),
+    },
+    {
+      table: "repairs",
+      row: (userId) => ({
+        id: "22222222-2222-4222-8222-222222222222",
+        user_id: userId,
+        vehicle_id: null,
+        catalog_id: null,
+        name: "تعمیر",
+        icon: "wrench",
+        active: true,
+        created_at: "2026-01-02T00:00:00.000Z",
+        updated_at: "2026-01-02T00:00:00.000Z",
+      }),
+    },
+    {
+      table: "expense_categories",
+      row: (userId) => ({
+        id: "33333333-3333-4333-8333-333333333333",
+        user_id: userId,
+        name: "دسته",
+        is_default: false,
+        created_at: "2026-01-02T00:00:00.000Z",
+        updated_at: "2026-01-02T00:00:00.000Z",
+      }),
+    },
+  ];
+
+  for (const { table, row } of cloudOnlyCases) {
+    it(`treats an account with only ${table} as non-empty and refuses migration`, async () => {
+      const existing = row(USER);
+      supabase.setAuthUser(USER);
+      supabase.seed(table, [existing]);
+      expect(await cloudAccountHasData(supabase.client, USER)).toBe(true);
+
+      const result = await migrateGuestDataToCloud(supabase.client, USER, guestDatasetWithReminder());
+      expect(result.status).toBe("conflict");
+      expect(supabase.rowsOf(table, USER)).toEqual([existing]);
+      expect(supabase.rowsOf("vehicles", USER)).toHaveLength(0);
+    });
+  }
+
+  it("load does not treat an account with only expenses, repairs, or categories as empty", async () => {
+    const checks: Array<[string, (dataset: Dataset) => number]> = [
+      ["expenses", (dataset) => dataset.expenses.length],
+      ["repairs", (dataset) => dataset.repairs.length],
+      ["expense_categories", (dataset) => dataset.expenseCategories.length],
+    ];
+    for (const [table, count] of checks) {
+      const fake = fakeSupabase();
+      fake.setAuthUser(USER);
+      const row = cloudOnlyCases.find((entry) => entry.table === table)!.row(USER);
+      fake.seed(table, [row]);
+      const loaded = await new SupabaseRepository(fake.client, USER).load();
+      expect(count(loaded)).toBe(1);
+    }
+  });
+
+  it("treats a guest dataset with only expenses, repairs, or categories as meaningful", () => {
+    const onlyExpense = defaultDataset();
+    onlyExpense.expenses = [
+      {
+        id: createId(),
+        vehicleId: null,
+        title: "کارواش",
+        amount: 1000,
+        notes: "",
+        date: "2026-01-02",
+        categoryId: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    const onlyRepair = defaultDataset();
+    onlyRepair.repairs = [
+      {
+        id: createId(),
+        vehicleId: null,
+        catalogId: null,
+        name: "تعمیر",
+        icon: "wrench",
+        active: true,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    const onlyCategory = defaultDataset();
+    onlyCategory.expenseCategories = [
+      {
+        id: createId(),
+        name: "دسته",
+        isDefault: false,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(onlyExpense)).toBe(true);
+    expect(hasMeaningfulData(onlyRepair)).toBe(true);
+    expect(hasMeaningfulData(onlyCategory)).toBe(true);
+  });
+
+  it("migration fails with error and rolls back when the RPC fails", async () => {
+    const failing = fakeSupabase({ rpcError: new Error("db down") });
+    failing.setAuthUser(USER);
+    const result = await migrateGuestDataToCloud(
+      failing.client,
+      USER,
+      guestDatasetWithReminder(),
+    );
+    expect(result.status).toBe("error");
+    expect(failing.rowsOf("vehicles", USER)).toHaveLength(0);
+    expect(failing.rpcCalls).toHaveLength(1);
+    expect(failing.rpcCalls[0].args.p_require_empty).toBe(true);
+  });
+
+  it("migration sends no user_id in the RPC payload", async () => {
+    supabase.setAuthUser(USER);
+    const guest = guestDatasetWithReminder();
+    await migrateGuestDataToCloud(supabase.client, USER, guest);
+    const payload = supabase.rpcCalls[0].args.p_dataset as Record<string, unknown>;
+    expect(payload).toHaveProperty("vehicles");
+    expect(JSON.stringify(payload)).not.toContain("user_id");
+  });
+
+  it("a failed RPC at any step leaves every existing cloud row unchanged", async () => {
+    const old = vehicleNamed("قدیمی");
+    const next = guestDatasetWithReminder();
+    // fail points: before writes, after delete, after each of 12 inserts
+    for (let failStep = 0; failStep < 14; failStep += 1) {
+      const fake = fakeSupabase();
+      fake.setAuthUser(USER);
+      fake.seedDataset(old, USER);
+      const before = fake.snapshotTables();
+      fake.setRpcFailAfter(failStep);
+      const repository = new SupabaseRepository(fake.client, USER);
+
+      await expect(repository.replaceDataset(next)).rejects.toThrow();
+      expect(fake.snapshotTables()).toEqual(before);
+      expect(fake.rowsOf("vehicles", USER)[0].name).toBe("قدیمی");
+    }
+  });
+
+  it("RPC re-checks emptiness inside the transaction and preserves existing rows", async () => {
+    supabase.setAuthUser(USER);
+    const existing = cloudOnlyCases[0].row(USER);
+    supabase.seed("expenses", [existing]);
+    const repository = new SupabaseRepository(supabase.client, USER);
+
+    await expect(
+      repository.replaceDataset(guestDatasetWithReminder(), { requireEmpty: true }),
+    ).rejects.toMatchObject({ message: "account_not_empty" });
+    expect(supabase.rowsOf("expenses", USER)).toEqual([existing]);
+    expect(supabase.rowsOf("vehicles", USER)).toHaveLength(0);
   });
 });
 

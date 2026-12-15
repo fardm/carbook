@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   countDataset,
+  datasetToCloudPayload,
   datasetToItemRows,
   datasetToRecordRows,
   datasetToReminderRows,
@@ -257,6 +258,141 @@ describe("dataset counting / meaningfulness", () => {
 
   it("counts each entity type", () => {
     const counts = countDataset(populatedDataset());
-    expect(counts).toEqual({ vehicles: 1, items: 2, services: 1, reminders: 1, tires: 0 });
+    expect(counts).toEqual({
+      vehicles: 1,
+      items: 2,
+      services: 1,
+      reminders: 1,
+      tires: 0,
+      tireEvents: 0,
+      tireEventItems: 0,
+      repairs: 0,
+      repairHistory: 0,
+      expenses: 0,
+      expenseCategories: 0,
+    });
+  });
+
+  it("treats expenses, repairs, repair history, tire events, and categories as meaningful", () => {
+    const base = defaultDataset();
+    expect(hasMeaningfulData(base)).toBe(false);
+
+    const withExpense = defaultDataset();
+    withExpense.expenses = [
+      {
+        id: createId(),
+        vehicleId: null,
+        title: "کارواش",
+        amount: 1000,
+        notes: "",
+        date: "2026-01-02",
+        categoryId: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(withExpense)).toBe(true);
+
+    const withRepair = defaultDataset();
+    withRepair.repairs = [
+      {
+        id: createId(),
+        vehicleId: null,
+        catalogId: null,
+        name: "تعمیر",
+        icon: "wrench",
+        active: true,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(withRepair)).toBe(true);
+
+    const withRepairHistory = defaultDataset();
+    withRepairHistory.repairHistory = [
+      {
+        id: createId(),
+        repairId: createId(),
+        vehicleId: null,
+        date: "2026-01-02",
+        odometer: null,
+        cost: null,
+        notes: "",
+        createdAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(withRepairHistory)).toBe(true);
+
+    const withTireEvent = defaultDataset();
+    withTireEvent.tireEvents = [
+      {
+        id: createId(),
+        vehicleId: "v1",
+        eventType: "rotation",
+        eventDate: "2026-01-02",
+        odometerAtEvent: 0,
+        notes: "",
+        totalCost: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(withTireEvent)).toBe(true);
+
+    const withTireEventItem = defaultDataset();
+    withTireEventItem.tireEventItems = [
+      {
+        id: createId(),
+        tireEventId: createId(),
+        tireId: createId(),
+        fromPosition: null,
+        toPosition: null,
+        newTireId: null,
+        newStatus: null,
+        individualCost: null,
+        createdAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(withTireEventItem)).toBe(true);
+
+    const withCategory = defaultDataset();
+    withCategory.expenseCategories = [
+      {
+        id: createId(),
+        name: "دسته",
+        isDefault: false,
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    expect(hasMeaningfulData(withCategory)).toBe(true);
+  });
+});
+
+describe("datasetToCloudPayload", () => {
+  it("includes every table and never sends user_id", () => {
+    const dataset = populatedDataset();
+    const payload = datasetToCloudPayload(dataset, USER_ID);
+    expect(Object.keys(payload).sort()).toEqual(
+      [
+        "vehicles",
+        "maintenanceItems",
+        "serviceHistory",
+        "tires",
+        "tireEvents",
+        "tireEventItems",
+        "reminders",
+        "repairs",
+        "repairHistory",
+        "expenseCategories",
+        "expenses",
+        "settings",
+      ].sort(),
+    );
+    expect(payload.vehicles).toHaveLength(1);
+    expect(payload.reminders).toHaveLength(1);
+    expect("user_id" in payload.vehicles[0]).toBe(false);
+    expect("user_id" in payload.reminders[0]).toBe(false);
+    expect("user_id" in payload.settings).toBe(false);
+    expect(JSON.stringify(payload)).not.toContain("user_id");
   });
 });

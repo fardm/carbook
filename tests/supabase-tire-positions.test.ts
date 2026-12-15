@@ -6,122 +6,103 @@ import type { Tire, TirePosition } from "../src/domain/tire-types";
 import { SupabaseRepository } from "../src/supabase/repository";
 
 /**
- * A rotation swaps two active tires between positions. Postgres checks the
- * unique index `tires_active_position_unique` row by row inside one upsert,
- * so writing a swap in one statement fails even when the final layout is
- * valid. This fake client copies that behavior: each upserted row must not
- * share its active position with another row at the moment it is written.
+ * Saves now run through the `replace_user_dataset` RPC in ONE database
+ * transaction. This fake copies the transaction semantics relevant here:
+ * deletes + inserts happen inside a snapshot that is restored on error,
+ * active tire positions must be unique, and reminder.tire_id must point to a
+ * tire inserted in the same save.
  */
 
 type Row = Record<string, unknown>;
-
-interface Call {
-  table: string;
-  op: "select" | "upsert" | "update" | "delete";
-}
 
 const UNIQUE_ERROR = {
   message: 'duplicate key value violates unique constraint "tires_active_position_unique"',
 };
 
-function fakeClient(seed: Array<[string, Row[]]> = []) {
+const INSERT_ORDER: Array<[string, string]> = [
+  ["vehicles", "vehicles"],
+  ["maintenance_items", "maintenanceItems"],
+  ["service_history", "serviceHistory"],
+  ["tires", "tires"],
+  ["tire_events", "tireEvents"],
+  ["tire_event_items", "tireEventItems"],
+  ["reminders", "reminders"],
+  ["repairs", "repairs"],
+  ["repair_history", "repairHistory"],
+  ["expense_categories", "expenseCategories"],
+  ["expenses", "expenses"],
+  ["app_settings", "settings"],
+];
+
+function fakeClient(userId: string, seed: Array<[string, Row[]]> = []) {
   const tables = new Map<string, Row[]>(seed);
-  const calls: Call[] = [];
-  let failTireUpsert = false;
+  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+  let failNextSave = false;
 
-  function violatesUnique(table: string, candidate: Row, existing: Row[], index: number): boolean {
-    if (table !== "tires" || candidate.status !== "active") return false;
-    return existing.some(
-      (row, rowIndex) =>
-        rowIndex !== index &&
-        row.status === "active" &&
-        row.vehicle_id === candidate.vehicle_id &&
-        (candidate.current_position === "spare"
-          ? row.current_position === "spare"
-          : row.current_position === candidate.current_position),
-    );
-  }
-
-  function builder(table: string) {
-    let mode: Call["op"] = "select";
-    let values: Row = {};
-    const filters: Array<(row: Row) => boolean> = [];
-
-    const apply = (): Row[] => {
-      const list = tables.get(table) ?? [];
-      if (mode === "select") return list.filter((row) => filters.every((filter) => filter(row)));
-      if (mode === "delete") {
-        tables.set(
-          table,
-          list.filter((row) => !filters.every((filter) => filter(row))),
-        );
-        return [];
+  const client = {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args });
+      if (failNextSave) {
+        failNextSave = false;
+        return { data: null, error: UNIQUE_ERROR };
       }
-      // update
-      for (const row of list) {
-        if (filters.every((filter) => filter(row))) Object.assign(row, values);
+      if (fn !== "replace_user_dataset") {
+        return { data: null, error: { message: `unknown rpc: ${fn}` } };
       }
-      return [];
-    };
-
-    const api = {
-      select: () => {
-        mode = "select";
-        return api;
-      },
-      update: (next: Row) => {
-        mode = "update";
-        values = next;
-        return api;
-      },
-      delete: () => {
-        mode = "delete";
-        return api;
-      },
-      eq: (column: string, value: unknown) => {
-        filters.push((row) => row[column] === value);
-        return api;
-      },
-      in: (column: string, list: unknown[]) => {
-        filters.push((row) => list.includes(row[column]));
-        return api;
-      },
-      not: (column: string, _operator: string, raw: string) => {
-        const ids = raw.replace(/[()]/g, "").split(",");
-        filters.push((row) => !ids.includes(String(row[column])));
-        return api;
-      },
-      maybeSingle: () => api,
-      upsert: async (next: Row[], opts?: { onConflict?: string }) => {
-        calls.push({ table, op: "upsert" });
-        if (table === "tires" && failTireUpsert) {
-          failTireUpsert = false;
-          return { data: null, error: UNIQUE_ERROR };
+      const snapshot = new Map<string, Row[]>();
+      for (const [key, rows] of tables) snapshot.set(key, rows.map((row) => ({ ...row })));
+      try {
+        const dataset = (args.p_dataset ?? {}) as Record<string, unknown>;
+        for (const table of [...INSERT_ORDER.map(([name]) => name)]) {
+          tables.set(
+            table,
+            (tables.get(table) ?? []).filter((row) => row.user_id !== userId),
+          );
         }
-        const conflict = opts?.onConflict ?? "id";
-        const list = tables.get(table) ?? [];
-        for (const row of next) {
-          const index = list.findIndex((existing) => existing[conflict] === row[conflict]);
-          if (violatesUnique(table, row, list, index)) return { data: null, error: UNIQUE_ERROR };
-          if (index >= 0) list[index] = { ...row };
-          else list.push({ ...row });
+        for (const [table, key] of INSERT_ORDER) {
+          const rawRows = key === "settings" ? [dataset.settings] : dataset[key];
+          const rows = (Array.isArray(rawRows) ? rawRows : []) as Row[];
+          const stamped: Row[] = rows.map((row) => ({ ...row, user_id: userId }));
+          if (table === "tires") {
+            const active = stamped.filter((row) => row.status === "active");
+            const seen = new Set<string>();
+            for (const row of active) {
+              const slot = `${String(row.vehicle_id)}|${String(row.current_position)}`;
+              if (seen.has(slot)) return { data: null, error: UNIQUE_ERROR };
+              seen.add(slot);
+            }
+          }
+          if (table === "reminders") {
+            const tireIds = new Set(
+              (tables.get("tires") ?? [])
+                .filter((row) => row.user_id === userId)
+                .map((row) => String(row.id)),
+            );
+            for (const row of stamped) {
+              if (row.tire_id != null && !tireIds.has(String(row.tire_id))) {
+                throw new Error("reminders_tire_id_fkey violation");
+              }
+            }
+          }
+          tables.set(table, [...(tables.get(table) ?? []), ...stamped]);
         }
-        tables.set(table, list);
         return { data: null, error: null };
-      },
-      then: (resolve: (result: { data: unknown; error: unknown }) => void) => {
-        calls.push({ table, op: mode });
-        resolve({ data: apply(), error: null });
-      },
-    };
-    return api;
-  }
+      } catch (error) {
+        tables.clear();
+        for (const [key, rows] of snapshot) tables.set(key, rows);
+        return {
+          data: null,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    },
+  };
 
   return {
-    client: { from: (table: string) => builder(table) } as unknown as SupabaseClient,
-    calls,
-    failNextTireUpsert: () => {
-      failTireUpsert = true;
+    client: client as unknown as SupabaseClient,
+    rpcCalls,
+    failNextSave: () => {
+      failNextSave = true;
     },
     rows: (table: string) => (tables.get(table) ?? []).map((row) => ({ ...row })),
     seed: (table: string, rows: Row[]) => tables.set(table, rows),
@@ -183,12 +164,12 @@ function positions(): Record<string, string> {
 }
 
 beforeEach(async () => {
-  cloud = fakeClient();
+  cloud = fakeClient(USER);
   repository = new SupabaseRepository(cloud.client, USER);
 });
 
-describe("tire position writes", () => {
-  it("swaps two active tires between occupied positions", async () => {
+describe("tire position writes through the atomic RPC", () => {
+  it("swaps two active tires between occupied positions in one RPC call", async () => {
     const first = tire("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "front_left");
     const second = tire("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "front_right");
     await repository.save(datasetWith([first, second]));
@@ -197,21 +178,21 @@ describe("tire position writes", () => {
       { ...first, currentPosition: "front_right" },
       { ...second, currentPosition: "front_left" },
     ]);
-    const callsBefore = cloud.calls.length;
+    const callsBefore = cloud.rpcCalls.length;
     await expect(repository.save(swapped)).resolves.toBeUndefined();
 
     expect(positions()).toEqual({
       [`Brand-${first.id}`]: "front_right/active",
       [`Brand-${second.id}`]: "front_left/active",
     });
-    // The positions were freed before the final rows were written.
-    const tireCalls = cloud.calls
-      .slice(callsBefore)
-      .filter((call) => call.table === "tires");
-    const release = tireCalls.findIndex((call) => call.op === "update");
-    const write = tireCalls.findIndex((call) => call.op === "upsert");
-    expect(release).toBeGreaterThanOrEqual(0);
-    expect(release).toBeLessThan(write);
+    const calls = cloud.rpcCalls.slice(callsBefore);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].fn).toBe("replace_user_dataset");
+    const payload = calls[0].args.p_dataset as { tires: Row[] };
+    expect(payload.tires.map((row) => row.current_position).sort()).toEqual([
+      "front_left",
+      "front_right",
+    ]);
   });
 
   it("moves one tire into an empty position", async () => {
@@ -229,22 +210,54 @@ describe("tire position writes", () => {
     });
   });
 
-  it("puts the old statuses back when the tire write fails", async () => {
+  it("puts the old rows back when the RPC fails", async () => {
     const first = tire("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "front_left");
     const second = tire("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "front_right");
     await repository.save(datasetWith([first, second]));
 
-    cloud.failNextTireUpsert();
+    cloud.failNextSave();
     const swapped = datasetWith([
       { ...first, currentPosition: "front_right" },
       { ...second, currentPosition: "front_left" },
     ]);
     await expect(repository.save(swapped)).rejects.toBeTruthy();
 
-    // The release is undone: both tires stay active in their old positions.
     expect(positions()).toEqual({
       [`Brand-${first.id}`]: "front_left/active",
       [`Brand-${second.id}`]: "front_right/active",
     });
+  });
+
+  it("saves a reminder linked to a tire without a foreign-key error", async () => {
+    const first = tire("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "front_left");
+    const dataset = datasetWith([first]);
+    dataset.reminders = [
+      {
+        id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        vehicleId: dataset.vehicles[0].id,
+        title: "تعویض لاستیک",
+        description: "",
+        serviceId: null,
+        tireId: first.id,
+        syncWithService: false,
+        type: "date",
+        dueDate: "2027-01-01",
+        dueMileage: null,
+        notificationOffsets: [],
+        repeat: "none",
+        repeatWeekday: null,
+        repeatEveryKm: null,
+        enabled: true,
+        lastCompletedDate: null,
+        lastCompletedMileage: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+
+    await expect(repository.save(dataset)).resolves.toBeUndefined();
+    expect(cloud.rows("tires")).toHaveLength(1);
+    expect(cloud.rows("reminders")).toHaveLength(1);
+    expect(cloud.rows("reminders")[0].tire_id).toBe(first.id);
   });
 });

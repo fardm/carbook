@@ -261,6 +261,46 @@ describe("remapDatasetIds — imported backups", () => {
     const remapped = remapDatasetIds(dataset);
     expect(remapped.expenses[0].categoryId).toBeNull();
   });
+
+  it("never creates an orphan tireId when a reminder points at a missing tire", () => {
+    const dataset = legacyTireDataset("T-0001");
+    dataset.tireEventItems.push({
+      id: "item-1",
+      tireEventId: "event-1",
+      tireId: "T-0001",
+      fromPosition: null,
+      toPosition: "rear_left",
+      newTireId: "missing-tire",
+      newStatus: null,
+      individualCost: null,
+      createdAt: "2025-01-01T00:00:00.000Z",
+    });
+    dataset.reminders.push({
+      id: "reminder-1",
+      vehicleId: VEHICLE,
+      title: "تعویض",
+      description: "",
+      serviceId: null,
+      syncWithService: false,
+      type: "date",
+      dueDate: "2027-01-01",
+      dueMileage: null,
+      notificationOffsets: [],
+      repeat: "none",
+      repeatWeekday: null,
+      repeatEveryKm: null,
+      enabled: true,
+      lastCompletedDate: null,
+      lastCompletedMileage: null,
+      tireId: "missing-tire",
+      createdAt: "2025-01-01T00:00:00.000Z",
+      updatedAt: "2025-01-01T00:00:00.000Z",
+    });
+    const remapped = remapDatasetIds(dataset);
+    expect(remapped.reminders[0].tireId).toBeNull();
+    expect(remapped.tireEventItems[0].newTireId).toBeNull();
+    expect(remapped.tireEventItems[0].tireId).toBe(remapped.tires[0].id);
+  });
 });
 
 describe("Store.flush reports a failed backend write", () => {

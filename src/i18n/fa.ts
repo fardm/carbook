@@ -72,7 +72,8 @@ export const fa = {
     confirmPasswordPlaceholder: "گذرواژه جدید را دوباره وارد کنید",
     migrationTitle: "انتقال داده‌های محلی به حساب",
     migrationIntro: "داده‌های ذخیره‌شده روی این دستگاه به حساب کاربری شما منتقل می‌شود. این کار فقط یک‌بار انجام می‌شود.",
-    migrationCounts: "خودروها {vehicles} — نگهداری‌ها {items} — سرویس‌ها {services} — یادآوری‌ها {reminders}",
+    migrationCounts:
+      "خودروها {vehicles} — نگهداری‌ها {items} — سرویس‌ها {services} — یادآوری‌ها {reminders} — لاستیک‌ها {tires} — رویدادهای لاستیک {tireEvents} — اقلام رویداد {tireEventItems} — تعمیرات {repairs} — تاریخچه تعمیر {repairHistory} — هزینه‌ها {expenses} — دسته‌بندی‌ها {expenseCategories}",
     migrationButton: "انتقال داده‌ها",
     migrationDecline: "فعلاً نه",
     migrationConflict:
@@ -329,6 +330,7 @@ export const fa = {
       unsupportedVersion: "نسخهٔ فایل از نسخهٔ پشتیبانی‌شدهٔ برنامه جدیدتر است",
       duplicateId: "شناسه تکراری است",
       duplicateName: "نام تکراری است",
+      conflictingDuplicate: "این شناسه در چند بخش فایل با محتوای متفاوت تکرار شده است",
       unknownReference: "ارجاع به شناسه‌ای است که در فایل وجود ندارد",
     },
   },

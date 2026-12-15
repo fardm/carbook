@@ -481,6 +481,54 @@ export function datasetToExpenseCategoryRows(dataset: Dataset, userId: string): 
   }));
 }
 
+/* ------------------------------------------------------------------ */
+/* Atomic RPC payload                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Row payload sent to the `replace_user_dataset` RPC. Rows intentionally
+ * omit `user_id`: the database function always uses auth.uid(). */
+export interface CloudDatasetPayload {
+  vehicles: Array<Omit<VehicleRow, "user_id">>;
+  maintenanceItems: Array<Omit<MaintenanceItemRow, "user_id">>;
+  serviceHistory: Array<Omit<ServiceRecordRow, "user_id">>;
+  tires: Array<Omit<TireRow, "user_id">>;
+  tireEvents: Array<Omit<TireEventRow, "user_id">>;
+  tireEventItems: Array<Omit<TireEventItemRow, "user_id">>;
+  reminders: Array<Omit<ReminderRow, "user_id">>;
+  repairs: Array<Omit<RepairRow, "user_id">>;
+  repairHistory: Array<Omit<RepairRecordRow, "user_id">>;
+  expenseCategories: Array<Omit<ExpenseCategoryRow, "user_id">>;
+  expenses: Array<Omit<OtherExpenseRow, "user_id">>;
+  settings: Omit<SettingsRow, "user_id">;
+}
+
+function stripUserId<T extends { user_id: string }>(rows: T[]): Array<Omit<T, "user_id">> {
+  return rows.map((row) => {
+    const copy = { ...row } as Record<string, unknown>;
+    delete copy.user_id;
+    return copy as Omit<T, "user_id">;
+  });
+}
+
+/** Converts the whole dataset to the RPC payload. Ownership is never sent:
+ * the SQL function derives it from auth.uid(). */
+export function datasetToCloudPayload(dataset: Dataset, userId: string): CloudDatasetPayload {
+  return {
+    vehicles: stripUserId(datasetToVehicleRows(dataset, userId)),
+    maintenanceItems: stripUserId(datasetToItemRows(dataset, userId)),
+    serviceHistory: stripUserId(datasetToRecordRows(dataset, userId)),
+    tires: stripUserId(datasetToTireRows(dataset, userId)),
+    tireEvents: stripUserId(datasetToTireEventRows(dataset, userId)),
+    tireEventItems: stripUserId(datasetToTireEventItemRows(dataset, userId)),
+    reminders: stripUserId(datasetToReminderRows(dataset, userId)),
+    repairs: stripUserId(datasetToRepairRows(dataset, userId)),
+    repairHistory: stripUserId(datasetToRepairRecordRows(dataset, userId)),
+    expenseCategories: stripUserId(datasetToExpenseCategoryRows(dataset, userId)),
+    expenses: stripUserId(datasetToExpenseRows(dataset, userId)),
+    settings: stripUserId([datasetToSettingsRow(dataset, userId)])[0],
+  };
+}
+
 export function datasetToSettingsRow(dataset: Dataset, userId: string): SettingsRow {
   const thresholds = dataset.settings.statusThresholds;
   return {
@@ -756,6 +804,12 @@ export interface DatasetCounts {
   services: number;
   reminders: number;
   tires: number;
+  tireEvents: number;
+  tireEventItems: number;
+  repairs: number;
+  repairHistory: number;
+  expenses: number;
+  expenseCategories: number;
 }
 
 export function countDataset(dataset: Dataset): DatasetCounts {
@@ -765,6 +819,12 @@ export function countDataset(dataset: Dataset): DatasetCounts {
     services: dataset.serviceHistory.length,
     reminders: dataset.reminders.length,
     tires: dataset.tires.length,
+    tireEvents: dataset.tireEvents.length,
+    tireEventItems: dataset.tireEventItems.length,
+    repairs: dataset.repairs.length,
+    repairHistory: dataset.repairHistory.length,
+    expenses: dataset.expenses.length,
+    expenseCategories: dataset.expenseCategories.length,
   };
 }
 
@@ -775,6 +835,12 @@ export function hasMeaningfulData(dataset: Dataset): boolean {
     dataset.maintenanceItems.length > 0 ||
     dataset.serviceHistory.length > 0 ||
     dataset.reminders.length > 0 ||
-    dataset.tires.length > 0
+    dataset.tires.length > 0 ||
+    dataset.tireEvents.length > 0 ||
+    dataset.tireEventItems.length > 0 ||
+    dataset.repairs.length > 0 ||
+    dataset.repairHistory.length > 0 ||
+    dataset.expenses.length > 0 ||
+    dataset.expenseCategories.length > 0
   );
 }

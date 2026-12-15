@@ -395,7 +395,14 @@ function migrationModalHtml(): string {
     .replace("{vehicles}", String(counts.vehicles))
     .replace("{items}", String(counts.items))
     .replace("{services}", String(counts.services))
-    .replace("{reminders}", String(counts.reminders));
+    .replace("{reminders}", String(counts.reminders))
+    .replace("{tires}", String(counts.tires))
+    .replace("{tireEvents}", String(counts.tireEvents))
+    .replace("{tireEventItems}", String(counts.tireEventItems))
+    .replace("{repairs}", String(counts.repairs))
+    .replace("{repairHistory}", String(counts.repairHistory))
+    .replace("{expenses}", String(counts.expenses))
+    .replace("{expenseCategories}", String(counts.expenseCategories));
   const errorHtml = state.migrationErrorKey
     ? `<div class="box box--error" role="alert"><span>${escHtml(t(state.migrationErrorKey as never))}</span></div>`
     : "";

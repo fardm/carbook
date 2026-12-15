@@ -27,6 +27,7 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
   const expenseIds = new Map<string, string>();
   const expenseCategoryIds = new Map<string, string>();
   const existingCategoryIds = new Set(dataset.expenseCategories.map((category) => category.id));
+  const existingTireIds = new Set(dataset.tires.map((tire) => tire.id));
 
   const remap = (map: Map<string, string>, id: string): string => {
     if (id === "") return id;
@@ -41,6 +42,11 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
   // reference into an orphan that can never resolve to a row.
   const remapCategoryId = (id: string | null | undefined): string | null =>
     id && existingCategoryIds.has(id) ? remap(expenseCategoryIds, id) : null;
+
+  // Same rule for tire references: never mint an orphan id for a tire that
+  // does not exist in this dataset.
+  const remapTireId = (id: string | null | undefined): string | null =>
+    id && existingTireIds.has(id) ? remap(tireIds, id) : null;
 
   return {
     version: dataset.version,
@@ -65,7 +71,7 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
       id: createId(),
       vehicleId: remap(vehicleIds, reminder.vehicleId),
       serviceId: reminder.serviceId ? remap(itemIds, reminder.serviceId) : null,
-      tireId: reminder.tireId ? remap(tireIds, reminder.tireId) : null,
+      tireId: remapTireId(reminder.tireId),
     })),
     settings: {
       ...dataset.settings,
@@ -87,8 +93,8 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
       ...item,
       id: createId(),
       tireEventId: remap(tireEventIds, item.tireEventId),
-      tireId: remap(tireIds, item.tireId),
-      newTireId: item.newTireId ? remap(tireIds, item.newTireId) : null,
+      tireId: remapTireId(item.tireId) ?? item.tireId,
+      newTireId: remapTireId(item.newTireId),
     })),
     repairs: dataset.repairs.map((repair) => ({
       ...repair,
