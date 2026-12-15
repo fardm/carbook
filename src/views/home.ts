@@ -3,6 +3,7 @@ import { hashFor } from "../ui/router";
 import { applyIcons } from "../ui/icons";
 
 const homeCards: { route: Parameters<typeof hashFor>[0]; icon: string; labelKey: string }[] = [
+  { route: "vehicle", icon: "car-front", labelKey: "nav.vehicle" },
   { route: "maintenance", icon: "shield-check", labelKey: "nav.maintenance" },
   { route: "repairs", icon: "wrench", labelKey: "nav.repairs" },
   { route: "tires", icon: "tire", labelKey: "nav.tires" },

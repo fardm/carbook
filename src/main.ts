@@ -39,7 +39,7 @@ function renderNav(): void {
   const nav = document.getElementById("app-nav");
   if (!nav) return;
   const vehicleRoutes = navRoutes.filter((r) =>
-    ["maintenance", "repairs", "tires", "reminders", "expenses"].includes(r.id),
+    ["vehicle", "maintenance", "repairs", "tires", "reminders", "expenses"].includes(r.id),
   );
   const generalRoutes = navRoutes.filter((r) => ["settings"].includes(r.id));
   const routeItem = (route: (typeof navRoutes)[number]) => `
@@ -123,7 +123,7 @@ function setAppTitles(): void {
  * Routes that moved into the mobile «بیشتر» drawer. On the bottom bar their
  * entry is hidden, so the بیشتر button carries the active state instead.
  */
-const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["tires", "reminders", "expenses", "settings", "account"];
+const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["vehicle", "tires", "reminders", "expenses", "settings", "account"];
 
 function setActiveNav(routeId: RouteId): void {
   document.querySelectorAll<HTMLElement>(".nav__item").forEach((item) => {
