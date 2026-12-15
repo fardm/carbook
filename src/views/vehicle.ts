@@ -4,6 +4,8 @@ import type { Vehicle } from "../domain/types";
 import { validateVehicle, type VehicleError } from "../domain/vehicle";
 import { t, type MessageKey } from "../i18n";
 import { store } from "../state/store";
+import { auth } from "../supabase/auth";
+import { openAccountModal } from "../ui/account";
 import { escHtml } from "../ui/escape";
 import { alignFabBar } from "../ui/fab";
 import { bindFloatingFields } from "../ui/floating-field";
@@ -75,6 +77,7 @@ export function renderVehicle(container: HTMLElement): () => void {
 function vehicleViewHtml(): string {
   const dataset = store.get();
   const vehicles = dataset.vehicles;
+  const isAuthenticated = !!auth.getUser();
   const body =
     vehicles.length === 0
       ? emptyStateHtml()
@@ -84,15 +87,20 @@ function vehicleViewHtml(): string {
       <div class="page-header">
         <h1 class="view-title">${t("view.vehicle.title")}</h1>
         <div class="page-header__actions">
-          <button type="button" class="btn btn--filled js-add-vehicle">
+          <button type="button" class="btn btn--filled js-add-vehicle" ${isAuthenticated ? "" : "disabled"}>
             <span data-icon="plus"></span>
             ${t("vehicle.addVehicle")}
           </button>
         </div>
       </div>
+      ${!isAuthenticated ? `
+      <section class="card vehicles-guest">
+        <p class="vehicles-guest__text">برای وارد کردن خودرو ابتدا وارد حساب کاربری خود شوید.</p>
+        <button type="button" class="btn btn--filled js-vehicle-login">ورود به حساب کاربری</button>
+      </section>` : ""}
       ${body}
       <div class="fab-bar fab-bar--page">
-        <button type="button" class="btn btn--filled js-add-vehicle">
+        <button type="button" class="btn btn--filled js-add-vehicle" ${isAuthenticated ? "" : "disabled"}>
           <span data-icon="plus"></span>
           ${t("vehicle.addVehicle")}
         </button>
@@ -310,10 +318,16 @@ function mileageModalHtml(vehicle: Vehicle | null): string {
 function bind(container: HTMLElement): void {
   container.querySelectorAll<HTMLButtonElement>(".js-add-vehicle").forEach((button) => {
     button.addEventListener("click", () => {
+      if (!auth.getUser()) return;
       state.modal = { kind: "add" };
       state.menuVehicleId = null;
       state.formValues = {};
       redraw(container);
+    });
+  });
+  container.querySelectorAll<HTMLButtonElement>(".js-vehicle-login").forEach((button) => {
+    button.addEventListener("click", () => {
+      openAccountModal();
     });
   });
   container.querySelectorAll<HTMLButtonElement>(".js-update-mileage").forEach((button) => {
