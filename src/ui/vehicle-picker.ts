@@ -26,7 +26,7 @@ export function vehiclePickerHtml(): string {
       <button type="button" class="nav__vehicle-picker__trigger js-vehicle-picker-toggle"
         aria-expanded="${vehiclePickerOpen}" aria-haspopup="listbox">
         <span class="nav__vehicle-picker__label">${label}</span>
-        <span data-icon="chevron-down" aria-hidden="true"></span>
+        <span class="nav__vehicle-picker__chevron" data-icon="chevron-down" aria-hidden="true"></span>
       </button>
       <div class="nav__vehicle-picker__menu" role="listbox">
         ${hasVehicles
@@ -64,6 +64,18 @@ export function bindVehiclePicker(): void {
       }
     });
   });
+  document.querySelectorAll<HTMLAnchorElement>(".nav__vehicle-picker__add").forEach((link) => {
+    link.addEventListener("click", () => {
+      vehiclePickerOpen = false;
+      const container = document.getElementById("app-bar-vehicle-picker");
+      if (container) {
+        container.innerHTML = vehiclePickerHtml();
+        applyIcons();
+        bindVehiclePicker();
+      }
+    }, { capture: true });
+  });
+
   document.querySelectorAll<HTMLButtonElement>(".nav__vehicle-picker__option[data-id]").forEach((button) => {
     if (button.dataset.vpBound === "1") return;
     button.dataset.vpBound = "1";
@@ -83,6 +95,13 @@ export function bindVehiclePicker(): void {
     documentListenerBound = true;
     document.addEventListener("click", (event) => {
       const target = event.target as HTMLElement | null;
+      if (target?.closest(".nav__vehicle-picker__add")) {
+        vehiclePickerOpen = false;
+        const picker = target.closest<HTMLElement>(".nav__vehicle-picker");
+        picker?.classList.remove("is-open");
+        document.querySelectorAll<HTMLElement>(".nav__vehicle-picker").forEach((p) => p.classList.remove("is-open"));
+        return;
+      }
       if (!target?.closest(".nav__vehicle-picker")) {
         if (vehiclePickerOpen) {
           vehiclePickerOpen = false;

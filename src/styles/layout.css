@@ -94,6 +94,20 @@
   height: 100%;
 }
 
+.app-bar__vehicle-picker .nav__vehicle-picker__chevron {
+  display: inline-flex;
+  transition: transform 160ms ease;
+  transform: rotate(90deg);
+}
+
+.app-bar__vehicle-picker .nav__vehicle-picker.is-open .nav__vehicle-picker__chevron {
+  transform: rotate(0deg);
+}
+
+.app-bar__vehicle-picker .nav__vehicle-picker__option {
+  white-space: nowrap;
+}
+
 .app-bar__vehicle-picker .nav__vehicle-picker {
   margin-bottom: 0;
 }
@@ -200,8 +214,10 @@
   .nav {
     position: fixed;
     bottom: 0;
-    left: 0;
-    right: 0;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    min-width: 100%;
+    width: max-content;
     z-index: 30;
     display: flex;
     align-items: stretch;
@@ -267,29 +283,55 @@
     font-size: var(--md-typescale-body-small);
   }
 
-  .app-bar__vehicle-picker .nav__vehicle-picker__menu {
-    display: none;
-    position: absolute;
-    top: calc(100% + 4px);
-    inset-inline-start: 0;
-    inset-inline-end: auto;
-    z-index: 40;
-    min-width: 100%;
-    width: max-content;
-    max-width: calc(100vw - 32px);
-    flex-direction: column;
-    gap: var(--md-space-1);
-    padding: var(--md-space-2);
+  .app-bar__vehicle-picker .nav__vehicle-picker {
+    position: relative;
+    width: 160px;
     border: 1px solid var(--md-sys-color-outline-variant);
     border-radius: var(--md-shape-large);
-    background-color: var(--md-sys-color-surface-container);
-    box-shadow: var(--md-elevation-2, 0 4px 12px rgba(0, 0, 0, 0.12));
-    max-height: 240px;
-    overflow-y: auto;
+    background-color: var(--md-sys-color-surface-container-high);
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker.is-open {
+    border-bottom-color: transparent;
+    border-radius: var(--md-shape-large) var(--md-shape-large) 0 0;
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker__trigger {
+    width: 100%;
+    border: none;
+    border-radius: 0;
+    background: none;
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker__menu {
+    position: absolute;
+    top: 100%;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    width: 160px;
+    min-width: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: var(--md-space-1);
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    padding: 0 var(--md-space-2);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-top: none;
+    border-radius: 0 0 var(--md-shape-large) var(--md-shape-large);
+    background-color: var(--md-sys-color-surface-container-high);
+    transition: max-height 200ms ease, opacity 160ms ease, padding 200ms ease;
+    pointer-events: none;
   }
 
   .app-bar__vehicle-picker .nav__vehicle-picker.is-open .nav__vehicle-picker__menu {
-    display: flex;
+    max-height: 260px;
+    opacity: 1;
+    padding: var(--md-space-2);
+    overflow-y: auto;
+    pointer-events: auto;
   }
 
   .app-bar__vehicle-picker .nav__vehicle-picker__option {
@@ -591,9 +633,13 @@
   }
 
   .nav__vehicle-picker {
+    display: none;
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker {
     display: block;
     position: relative;
-    margin: 0 var(--md-space-1) var(--md-space-3);
+    margin: 0 var(--md-space-1) 0;
   }
 
   .nav__vehicle-picker__trigger {
@@ -620,29 +666,55 @@
     font-weight: 600;
   }
 
-  .nav__vehicle-picker__menu {
-    display: none;
-    position: absolute;
-    top: calc(100% + 4px);
-    inset-inline-start: 0;
-    inset-inline-end: auto;
-    z-index: 30;
-    min-width: 100%;
-    width: max-content;
-    max-width: calc(100vw - 32px);
-    flex-direction: column;
-    gap: var(--md-space-1);
-    padding: var(--md-space-2);
+  .app-bar__vehicle-picker .nav__vehicle-picker {
+    position: relative;
+    width: 160px;
     border: 1px solid var(--md-sys-color-outline-variant);
     border-radius: var(--md-shape-large);
-    background-color: var(--md-sys-color-surface-container);
-    box-shadow: var(--md-elevation-2, 0 4px 12px rgba(0, 0, 0, 0.12));
-    max-height: 280px;
-    overflow-y: auto;
+    background-color: var(--md-sys-color-surface-container-high);
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker.is-open {
+    border-bottom-color: transparent;
+    border-radius: var(--md-shape-large) var(--md-shape-large) 0 0;
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker__trigger {
+    width: 100%;
+    border: none;
+    border-radius: 0;
+    background: none;
+  }
+
+  .nav__vehicle-picker__menu {
+    position: absolute;
+    top: 100%;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    width: 160px;
+    min-width: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: var(--md-space-1);
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    padding: 0 var(--md-space-2);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-top: none;
+    border-radius: 0 0 var(--md-shape-large) var(--md-shape-large);
+    background-color: var(--md-sys-color-surface-container-high);
+    transition: max-height 200ms ease, opacity 160ms ease, padding 200ms ease;
+    pointer-events: none;
   }
 
   .nav__vehicle-picker.is-open .nav__vehicle-picker__menu {
-    display: flex;
+    max-height: 280px;
+    opacity: 1;
+    padding: var(--md-space-2);
+    overflow-y: auto;
+    pointer-events: auto;
   }
 
   .nav__vehicle-picker__option {
