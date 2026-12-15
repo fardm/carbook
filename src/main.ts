@@ -9,7 +9,6 @@ import { registerThemeSync } from "./ui/theme";
 import {
   navAccountItemHtml,
   onNavAccountClicked,
-  openAccountModal,
   closeAccountModal,
 } from "./ui/account";
 import { mountNavDrawer, openNavDrawer } from "./ui/nav-drawer";
@@ -188,8 +187,8 @@ function boot(): void {
   window.addEventListener(WRITE_ERROR_EVENT, (event) => {
     const error = (event as CustomEvent).detail;
     if (isAuthRequiredError(error)) {
-      showToast(t("common.loginRequired"));
-      openAccountModal();
+      // Guest writes are blocked by disabled controls; never pop the login
+      // modal or a toast automatically.
       return;
     }
     showToast(
