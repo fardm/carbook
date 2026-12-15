@@ -226,19 +226,6 @@ function vehicleFormModalHtml(vehicle: Vehicle | null): string {
           <p class="field__error" id="vehicle-error-name" hidden></p>
         </div>
         <div class="field">
-          <label class="field__label" for="vehicle-image-url">${t("vehicle.imageUrl")}</label>
-          <div class="vehicle-image-field">
-            <div class="vehicle-image-preview" id="vehicle-image-preview">
-              <img class="vehicle-image-preview__img" id="vehicle-image-preview-img" alt="" />
-              <span class="vehicle-image-preview__fallback" data-icon="car" aria-hidden="true"></span>
-              <span class="vehicle-image-preview__status" id="vehicle-image-preview-status"></span>
-            </div>
-            <input class="field__input vehicle-image-field__input" id="vehicle-image-url" name="imageUrl" type="url"
-              value="${escHtml(field("imageUrl", () => vehicle?.imageUrl ?? null))}"
-              placeholder="${t("vehicle.imageUrlPlaceholder")}" />
-          </div>
-        </div>
-        <div class="field">
           <label class="field__label" for="vehicle-year">${t("vehicle.year")}</label>
           <input class="field__input" id="vehicle-year" name="year" type="number"
             inputmode="numeric" min="1300" max="2100" step="1"
@@ -260,6 +247,19 @@ function vehicleFormModalHtml(vehicle: Vehicle | null): string {
             value="${escHtml(field("mileage", () => (vehicle?.currentOdometer != null ? String(vehicle.currentOdometer) : null)))}" />
           <p class="field__hint">${t("vehicle.mileageHint")}</p>
           <p class="field__error" id="vehicle-error-mileage" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="vehicle-image-url">${t("vehicle.imageUrl")}</label>
+          <div class="vehicle-image-field">
+            <div class="vehicle-image-preview" id="vehicle-image-preview">
+              <img class="vehicle-image-preview__img" id="vehicle-image-preview-img" alt="" />
+              <span class="vehicle-image-preview__fallback" data-icon="car" aria-hidden="true"></span>
+              <span class="vehicle-image-preview__status" id="vehicle-image-preview-status"></span>
+            </div>
+            <input class="field__input vehicle-image-field__input" id="vehicle-image-url" name="imageUrl" type="url"
+              value="${escHtml(field("imageUrl", () => vehicle?.imageUrl ?? null))}"
+              placeholder="${t("vehicle.imageUrlPlaceholder")}" />
+          </div>
         </div>
         <div class="form__actions vehicle-modal-actions">
           <button type="button" class="btn btn--text js-cancel-modal">${t("common.cancel")}</button>

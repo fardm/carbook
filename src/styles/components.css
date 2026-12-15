@@ -5292,7 +5292,7 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   position: relative;
 }
 .vehicle-image-field__input {
-  padding-left: 72px;
+  padding-left: 75px !important;
 }
 .vehicle-image-field .vehicle-image-preview {
   position: absolute;
