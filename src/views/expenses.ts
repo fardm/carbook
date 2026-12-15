@@ -21,7 +21,7 @@ import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/r
 type TypeFilter = "all" | "service" | "repair" | "tire" | "other";
 type RangeMode = "all" | "1m" | "3m" | "1y" | "custom";
 type ExpenseTab = "table" | "trend" | "category";
-type SortColumn = "title" | "type" | "date" | "amount";
+type SortColumn = "title" | "type" | "category" | "date" | "amount";
 type SortDirection = "asc" | "desc";
 type SortState =
   | { kind: "column"; column: SortColumn; direction: SortDirection }
@@ -59,7 +59,7 @@ const EXPENSE_TABS: readonly ExpenseTab[] = ["table", "trend", "category"];
 const TAB_KEY = "carbook:expenses:activeTab";
 const TREND_RANGE_KEY = "carbook:expenses:trendRange";
 const CATEGORY_RANGE_KEY = "carbook:expenses:categoryRange";
-const SORT_COLUMNS: readonly SortColumn[] = ["title", "type", "date", "amount"];
+const SORT_COLUMNS: readonly SortColumn[] = ["title", "type", "category", "date", "amount"];
 
 const TYPE_KEY = "carbook:expenses:typeFilter";
 const OTHER_EXPENSE_KEYS = ["expenses", "otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const;
@@ -429,6 +429,12 @@ function sortExpenses(items: Expense[]): Expense[] {
       return arr.sort((a, b) => dir * a.title.localeCompare(b.title, "fa"));
     case "type":
       return arr.sort((a, b) => dir * expenseTypeLabel(a.type).localeCompare(expenseTypeLabel(b.type), "fa"));
+    case "category":
+      return arr.sort((a, b) => {
+        const catA = a.type === "other" ? categoryNameForExpense(a.targetId) : "";
+        const catB = b.type === "other" ? categoryNameForExpense(b.targetId) : "";
+        return dir * catA.localeCompare(catB, "fa");
+      });
     case "date":
       return arr.sort((a, b) => dir * (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
     case "amount":
@@ -466,7 +472,7 @@ function tableHtml(items: Expense[]): string {
           <tr>
             ${headerCell("title", "عنوان هزینه")}
             ${typeHeader}
-            <th>دسته‌بندی</th>
+            ${headerCell("category", "دسته‌بندی")}
             ${headerCell("date", "تاریخ")}
             ${headerCell("amount", "مبلغ")}
           </tr>
