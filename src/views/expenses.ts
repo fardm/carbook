@@ -8,7 +8,9 @@ import { alignFabBar } from "../ui/fab";
 import { faNum, formatDate } from "../ui/format";
 import { currencyLabel } from "../ui/currency";
 import { bindDateFields, dateFieldHtml } from "../ui/date-field";
-import { extractExpenses, expenseTypeLabel, type Expense } from "../domain/expenses";
+import { extractExpenses, expenseTypeLabel, type Expense, type ExpenseType } from "../domain/expenses";
+import { CHART_RANGES, type ChartRange } from "../domain/expense-charts";
+import { bindExpenseCharts, categoryPanelHtml, trendPanelHtml } from "./expense-charts";
 import type { ExpenseCategory } from "../domain/types";
 import { createId } from "../domain/ids";
 import { toLatinDigits } from "../ui/format";
@@ -18,6 +20,7 @@ import { maintenanceDetailHash, repairDetailHash, tireDetailHash } from "../ui/r
 
 type TypeFilter = "all" | "service" | "repair" | "tire" | "other";
 type RangeMode = "all" | "1m" | "3m" | "1y" | "custom";
+type ExpenseTab = "table" | "trend" | "category";
 type SortColumn = "title" | "type" | "date" | "amount";
 type SortDirection = "asc" | "desc";
 type SortState =
@@ -27,6 +30,11 @@ type SortState =
 interface ExpensesViewState {
   selectedVehicleId: string | null;
   vehicleMenuOpen: boolean;
+  activeTab: ExpenseTab;
+  trendRange: ChartRange;
+  categoryRange: ChartRange;
+  trendSelectedStart: string | null;
+  categorySelectedType: ExpenseType | null;
   typeFilter: TypeFilter;
   typeMenuOpen: boolean;
   sortState: SortState;
@@ -47,6 +55,10 @@ interface ExpensesViewState {
 
 const TYPE_FILTERS: readonly TypeFilter[] = ["all", "service", "repair", "tire", "other"];
 const RANGE_MODES: readonly RangeMode[] = ["all", "1m", "3m", "1y", "custom"];
+const EXPENSE_TABS: readonly ExpenseTab[] = ["table", "trend", "category"];
+const TAB_KEY = "carbook:expenses:activeTab";
+const TREND_RANGE_KEY = "carbook:expenses:trendRange";
+const CATEGORY_RANGE_KEY = "carbook:expenses:categoryRange";
 const SORT_COLUMNS: readonly SortColumn[] = ["title", "type", "date", "amount"];
 
 const TYPE_KEY = "carbook:expenses:typeFilter";
@@ -76,6 +88,11 @@ const CUSTOM_END_KEY = "carbook:expenses:customEnd";
 const state: ExpensesViewState = {
   selectedVehicleId: null,
   vehicleMenuOpen: false,
+  activeTab: readSortPreference(TAB_KEY, EXPENSE_TABS, "table") as ExpenseTab,
+  trendRange: readSortPreference(TREND_RANGE_KEY, CHART_RANGES, "1y") as ChartRange,
+  categoryRange: readSortPreference(CATEGORY_RANGE_KEY, CHART_RANGES, "1y") as ChartRange,
+  trendSelectedStart: null,
+  categorySelectedType: null,
   typeFilter: readSortPreference(TYPE_KEY, TYPE_FILTERS, "all") as TypeFilter,
   typeMenuOpen: false,
   sortState: readSortState(),
@@ -170,20 +187,70 @@ function expensesViewHtml(): string {
   const dataset = store.get();
   const vehicleId = resolveSelectedVehicleId(dataset);
   state.selectedVehicleId = vehicleId;
-  const toolbar = expensesToolbarHtml(dataset, vehicleId);
-  const body =
-    dataset.vehicles.length === 0
-      ? noVehicleHtml()
-      : expensesBodyHtml(dataset, vehicleId);
+  const allExpenses = vehicleId ? extractExpenses(dataset, vehicleId) : [];
+  const currency = currencyLabel(dataset.settings.currency);
+  let body: string;
+  if (dataset.vehicles.length === 0 || !vehicleId) {
+    body = noVehicleHtml();
+  } else if (state.activeTab === "trend") {
+    body = trendPanelHtml(allExpenses, state.trendRange, state.trendSelectedStart, currency);
+  } else if (state.activeTab === "category") {
+    body = categoryPanelHtml(allExpenses, state.categoryRange, state.categorySelectedType, currency);
+  } else {
+    body = `
+      <div class="services-toolbar-row">${expensesToolbarHtml(dataset)}</div>
+      ${expensesBodyHtml(dataset, vehicleId, allExpenses)}
+    `;
+  }
   return `
-    <div class="page-header"><h1 class="view-title">${t("view.expenses.title")}</h1></div>
-    <div class="services-toolbar-row">${toolbar}</div>
-    ${body}
+    <div class="page-header expenses-header">
+      <h1 class="view-title">${t("view.expenses.title")}</h1>
+      ${vehicleMenuHtml(dataset, vehicleId)}
+    </div>
+    ${expensesTabsHtml()}
+    <div class="expenses-panel" role="tabpanel" id="expense-panel-${state.activeTab}" aria-labelledby="expense-tab-${state.activeTab}">
+      ${body}
+    </div>
     ${state.customOpen ? customRangeModalHtml() : ""}
     ${state.expenseForm ? expenseModalHtml() : ""}
     ${state.categoryForm ? categoryModalHtml() : ""}
     ${state.expenseDeleteConfirm ? expenseDeleteConfirmModalHtml() : ""}
   `;
+}
+
+function expensesTabsHtml(): string {
+  const tabs: Array<{ id: ExpenseTab; label: string; icon: string }> = [
+    { id: "table", label: "جدول", icon: "table" },
+    { id: "trend", label: "روند هزینه", icon: "chart-line" },
+    { id: "category", label: "تفکیک هزینه", icon: "chart-pie" },
+  ];
+  return `<div class="tabs expenses-tabs" role="tablist" aria-label="بخش‌های هزینه‌ها">
+    ${tabs
+      .map((tab) => {
+        const active = state.activeTab === tab.id;
+        return `<button type="button" role="tab"
+          class="tabs__tab expenses-tabs__tab js-expense-tab${active ? " is-active" : ""}"
+          id="expense-tab-${tab.id}" data-tab="${tab.id}"
+          aria-selected="${active}" aria-controls="expense-panel-${tab.id}"
+          tabindex="${active ? "0" : "-1"}">
+          <span class="expenses-tabs__icon" data-icon="${tab.icon}" aria-hidden="true"></span>
+          <span>${tab.label}</span>
+        </button>`;
+      })
+      .join("")}
+  </div>`;
+}
+
+function setActiveTab(tab: ExpenseTab, focus = false): void {
+  if (!EXPENSE_TABS.includes(tab)) return;
+  if (state.activeTab === tab) {
+    if (focus) activeContainer?.querySelector<HTMLElement>(`#expense-tab-${tab}`)?.focus();
+    return;
+  }
+  state.activeTab = tab;
+  writeSortPreference(TAB_KEY, tab);
+  rerender();
+  if (focus) activeContainer?.querySelector<HTMLElement>(`#expense-tab-${tab}`)?.focus();
 }
 
 function resolveSelectedVehicleId(dataset: ReturnType<typeof store.get>): string | null {
@@ -195,7 +262,7 @@ function resolveSelectedVehicleId(dataset: ReturnType<typeof store.get>): string
   return dataset.vehicles[0]?.id ?? null;
 }
 
-function expensesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: string | null): string {
+function expensesToolbarHtml(dataset: ReturnType<typeof store.get>): string {
   const noVehicles = dataset.vehicles.length === 0;
   const searchField = `
     <div class="list-search list-search--compact">
@@ -206,7 +273,6 @@ function expensesToolbarHtml(dataset: ReturnType<typeof store.get>, selectedId: 
   const addButton = `<button type="button" class="btn btn--filled js-add-expense services-toolbar__add" ${noVehicles ? "disabled" : ""}><span data-icon="plus"></span> ثبت هزینه جدید</button>`;
   return `<div class="services-toolbar">
     <div class="services-toolbar__controls">
-      ${vehicleMenuHtml(dataset, selectedId)}
       ${typeFilterMenuHtml(noVehicles)}
       ${state.typeFilter === "other" ? categoryFilterMenuHtml(dataset, noVehicles) : ""}
       ${rangeMenuHtml(noVehicles)}
@@ -235,7 +301,8 @@ function vehicleMenuHtml(dataset: ReturnType<typeof store.get>, selectedId: stri
     <div class="vehicle-menu${state.vehicleMenuOpen ? " vehicle-menu--open" : ""}">
       ${state.vehicleMenuOpen ? `<div class="card-menu__backdrop js-vehicle-menu-close"></div>` : ""}
       <button type="button" class="btn btn--secondary vehicle-menu__trigger js-vehicle-menu-toggle" aria-haspopup="true" aria-expanded="${state.vehicleMenuOpen}" ${disabled ? "disabled" : ""}>
-        <span data-icon="car" aria-hidden="true"></span> ${triggerLabel}
+        <span data-icon="car" aria-hidden="true"></span>
+        <span class="vehicle-menu__label">${triggerLabel}</span>
         <span class="vehicle-menu__chevron" data-icon="chevron-right" aria-hidden="true"></span>
       </button>
       ${state.vehicleMenuOpen ? `<div class="card-menu__popover vehicle-menu__popover" role="menu">${items}</div>` : ""}
@@ -304,9 +371,8 @@ function rangeMenuHtml(disabled = false): string {
   `;
 }
 
-function expensesBodyHtml(dataset: ReturnType<typeof store.get>, vehicleId: string | null): string {
+function expensesBodyHtml(dataset: ReturnType<typeof store.get>, vehicleId: string | null, all: Expense[]): string {
   if (!vehicleId) return noVehicleHtml();
-  const all = extractExpenses(dataset, vehicleId);
   let filteredByType = state.typeFilter === "all" ? all : all.filter((e) => e.type === state.typeFilter);
   if (state.typeFilter === "other" && state.categoryFilter !== "all") {
     filteredByType = filteredByType.filter((e) => {
@@ -545,6 +611,45 @@ function customRangeModalHtml(): string {
 function registerGlobalKeys(): void {}
 
 function bind(container: HTMLElement): void {
+  container.querySelectorAll<HTMLButtonElement>(".js-expense-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.tab as ExpenseTab | undefined;
+      if (tab) setActiveTab(tab);
+    });
+    btn.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const current = EXPENSE_TABS.indexOf(state.activeTab);
+      // RTL: ArrowLeft moves to the next tab, ArrowRight to the previous one.
+      const delta = event.key === "ArrowLeft" ? 1 : -1;
+      const next = EXPENSE_TABS[(current + delta + EXPENSE_TABS.length) % EXPENSE_TABS.length];
+      setActiveTab(next, true);
+    });
+  });
+
+  bindExpenseCharts(container, {
+    onRangeChange: (kind, range) => {
+      if (kind === "trend") {
+        state.trendRange = range;
+        state.trendSelectedStart = null;
+        writeSortPreference(TREND_RANGE_KEY, range);
+      } else {
+        state.categoryRange = range;
+        state.categorySelectedType = null;
+        writeSortPreference(CATEGORY_RANGE_KEY, range);
+      }
+      rerender();
+    },
+    onTrendSelect: (start) => {
+      state.trendSelectedStart = state.trendSelectedStart === start ? null : start;
+      rerender();
+    },
+    onCategorySelect: (type) => {
+      state.categorySelectedType = state.categorySelectedType === type ? null : type;
+      rerender();
+    },
+  });
+
   container.querySelector(".js-vehicle-menu-toggle")?.addEventListener("click", () => {
     state.vehicleMenuOpen = !state.vehicleMenuOpen;
     rerender();
@@ -557,6 +662,8 @@ function bind(container: HTMLElement): void {
     btn.addEventListener("click", () => {
       state.selectedVehicleId = btn.dataset.vehicleId ?? null;
       state.vehicleMenuOpen = false;
+      state.trendSelectedStart = null;
+      state.categorySelectedType = null;
       rerender();
     });
   });
