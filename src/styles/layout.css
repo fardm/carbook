@@ -333,10 +333,13 @@
     pointer-events: auto;
   }
 
-  .app-bar__vehicle-picker .nav__vehicle-picker__option {
+  .app-bar__vehicle-picker   .nav__vehicle-picker__option {
     width: 100%;
     text-align: start;
-    padding: var(--md-space-2) var(--md-space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--md-space-2);
+    padding: var(--md-space-2) var(--md-space-3);
     border: none;
     border-radius: var(--md-shape-medium);
     background: none;
@@ -716,10 +719,13 @@
     pointer-events: auto;
   }
 
-  .nav__vehicle-picker__option {
+    .nav__vehicle-picker__option {
     width: 100%;
     text-align: start;
-    padding: var(--md-space-2) var(--md-space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--md-space-2);
+    padding: var(--md-space-2) var(--md-space-3);
     border: none;
     border-radius: var(--md-shape-medium);
     background: none;

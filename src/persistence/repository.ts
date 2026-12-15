@@ -431,7 +431,10 @@ function normalizeServiceHistory(rows: unknown[]): Dataset["serviceHistory"] {
 function withOdometerStamp(rows: unknown[]): unknown[] {
   return rows.map((row) => {
     if (!isRecord(row)) return row;
-    return row.odometerUpdatedAt === undefined ? { ...row, odometerUpdatedAt: null } : row;
+    const next = { ...row };
+    if (next.odometerUpdatedAt === undefined) next.odometerUpdatedAt = null;
+    if (typeof next.imageUrl !== "string") next.imageUrl = null;
+    return next;
   });
 }
 

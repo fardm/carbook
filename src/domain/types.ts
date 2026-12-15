@@ -27,6 +27,8 @@ export interface Vehicle {
   fuelType: FuelType | null;
   /** Approximate km/year used ONLY for estimating future dates (§11). */
   averageAnnualDistance: number | null;
+  /** Optional direct URL of a custom image for this vehicle. */
+  imageUrl?: string | null;
   /** Current odometer in km; null until the user records one. */
   currentOdometer: number | null;
   /** ISO datetime of the last mileage update (بروزرسانی کیلومتر); null until

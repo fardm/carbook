@@ -30,6 +30,7 @@ create table if not exists public.vehicles (
   year                    numeric,
   fuel_type               text,
   average_annual_distance numeric,
+  image_url               text,
   current_odometer        numeric,
   odometer_updated_at     timestamptz,
   created_at              timestamptz not null default now(),

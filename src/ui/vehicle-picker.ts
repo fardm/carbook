@@ -2,6 +2,7 @@ import { t } from "../i18n";
 import { store } from "../state/store";
 import { escHtml } from "./escape";
 import { applyIcons } from "./icons";
+import { vehicleAvatarHtml } from "./vehicle-avatar";
 
 let vehiclePickerOpen = false;
 
@@ -25,6 +26,7 @@ export function vehiclePickerHtml(): string {
     <div class="nav__vehicle-picker ${vehiclePickerOpen ? "is-open" : ""}">
       <button type="button" class="nav__vehicle-picker__trigger js-vehicle-picker-toggle"
         aria-expanded="${vehiclePickerOpen}" aria-haspopup="listbox">
+        ${active ? vehicleAvatarHtml(active, { small: true }) : ""}
         <span class="nav__vehicle-picker__label">${label}</span>
         <span class="nav__vehicle-picker__chevron" data-icon="chevron-down" aria-hidden="true"></span>
       </button>
@@ -35,7 +37,8 @@ export function vehiclePickerHtml(): string {
                 (v) => `
                 <button type="button" class="nav__vehicle-picker__option ${v.id === active?.id ? "is-active" : ""}"
                   data-id="${escHtml(v.id)}" role="option" aria-selected="${v.id === active?.id}">
-                  ${escHtml(v.name)}
+                  ${vehicleAvatarHtml(v, { small: true })}
+                  <span class="nav__vehicle-picker__option-name">${escHtml(v.name)}</span>
                 </button>`,
               )
               .join("")

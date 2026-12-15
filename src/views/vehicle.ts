@@ -11,6 +11,7 @@ import { alignFabBar } from "../ui/fab";
 import { bindFloatingFields } from "../ui/floating-field";
 import { faNum, toLatinDigits } from "../ui/format";
 import { applyIcons } from "../ui/icons";
+import { vehicleAvatarHtml } from "../ui/vehicle-avatar";
 
 /**
  * Vehicle view — the multi-vehicle garage ("خودروها", the default page).
@@ -135,7 +136,7 @@ function vehicleRowHtml(vehicle: Vehicle, defaultVehicleId: string | null): stri
   return `
     <section class="card vehicle-row${isDefault ? " vehicle-row--default" : ""}">
       <div class="vehicle-row__main">
-        <span class="vehicle-row__icon" data-icon="car"></span>
+        ${vehicleAvatarHtml(vehicle, { row: true })}
         <div class="vehicle-row__info">
           <div class="vehicle-row__name">${escHtml(vehicle.name)}</div>
           ${meta ? `<div class="vehicle-row__meta">${escHtml(meta)}</div>` : ""}
@@ -217,12 +218,27 @@ function vehicleFormModalHtml(vehicle: Vehicle | null): string {
     <div class="modal" role="dialog" aria-modal="true" aria-label="${editing ? t("vehicle.editTitle") : t("vehicle.setupTitle")}">
       <form id="vehicle-modal-form" class="form" novalidate>
         <div class="form__title">${editing ? t("vehicle.editTitle") : t("vehicle.setupTitle")}</div>
-        <div class="field">
+                <div class="field">
           <label class="field__label" for="vehicle-name">${t("vehicle.name")}</label>
           <input class="field__input" id="vehicle-name" name="name" type="text"
             value="${escHtml(field("name", () => vehicle?.name ?? null))}"
             placeholder="${t("vehicle.namePlaceholder")}" />
           <p class="field__error" id="vehicle-error-name" hidden></p>
+        </div>
+        <div class="field">
+          <label class="field__label" for="vehicle-image-url">${t("vehicle.imageUrl")}</label>
+          <input class="field__input" id="vehicle-image-url" name="imageUrl" type="url"
+            value="${escHtml(field("imageUrl", () => vehicle?.imageUrl ?? null))}"
+            placeholder="${t("vehicle.imageUrlPlaceholder")}" />
+          <div class="vehicle-image-preview" id="vehicle-image-preview">
+            <img class="vehicle-image-preview__img" id="vehicle-image-preview-img" alt="" />
+            <span class="vehicle-image-preview__fallback" data-icon="car" aria-hidden="true"></span>
+            <span class="vehicle-image-preview__status" id="vehicle-image-preview-status"></span>
+          </div>
+          <div class="vehicle-image-preview__actions">
+            <button type="button" class="btn btn--text js-clear-vehicle-image">${t("vehicle.removeImage")}</button>
+          </div>
+          <p class="field__hint">${t("vehicle.imageUrlHint")}</p>
         </div>
         <div class="field">
           <label class="field__label" for="vehicle-year">${t("vehicle.year")}</label>
@@ -368,9 +384,58 @@ function bind(container: HTMLElement): void {
   });
 
   // Re-render-safe value capture (decision 31 pattern).
-  const modalForm = container.querySelector<HTMLFormElement>("#vehicle-modal-form");
+    const modalForm = container.querySelector<HTMLFormElement>("#vehicle-modal-form");
   modalForm?.addEventListener("input", captureValue);
   modalForm?.addEventListener("change", captureValue);
+
+  // Live preview for the optional vehicle image URL.
+  const imageInput = container.querySelector<HTMLInputElement>("#vehicle-image-url");
+  const previewBox = container.querySelector<HTMLElement>("#vehicle-image-preview");
+  const previewImg = container.querySelector<HTMLImageElement>("#vehicle-image-preview-img");
+  const previewStatus = container.querySelector<HTMLElement>("#vehicle-image-preview-status");
+  const clearImageBtn = container.querySelector<HTMLButtonElement>(".js-clear-vehicle-image");
+  const updateImagePreview = (rawUrl: string): void => {
+    const url = rawUrl.trim();
+    if (url === "") {
+      if (previewImg) {
+        previewImg.hidden = true;
+        previewImg.removeAttribute("src");
+      }
+      previewBox?.classList.remove("has-image", "is-error");
+      if (previewStatus) {
+        previewStatus.textContent = t("vehicle.imageUrlPreviewEmpty");
+        previewStatus.hidden = false;
+      }
+      return;
+    }
+    if (previewImg) {
+      previewImg.hidden = false;
+      previewImg.src = url;
+      previewImg.onload = () => {
+        previewBox?.classList.add("has-image");
+        previewBox?.classList.remove("is-error");
+        if (previewStatus) previewStatus.hidden = true;
+      };
+      previewImg.onerror = () => {
+        previewImg.hidden = true;
+        previewBox?.classList.remove("has-image");
+        previewBox?.classList.add("is-error");
+        if (previewStatus) {
+          previewStatus.textContent = t("vehicle.imageUrlPreviewInvalid");
+          previewStatus.hidden = false;
+        }
+      };
+    }
+  };
+  imageInput?.addEventListener("input", () => updateImagePreview(imageInput.value));
+  clearImageBtn?.addEventListener("click", () => {
+    if (imageInput) {
+      imageInput.value = "";
+      state.formValues.imageUrl = "";
+      updateImagePreview("");
+    }
+  });
+  if (imageInput) updateImagePreview(imageInput.value);
   modalForm?.addEventListener("submit", (event) => {
     event.preventDefault();
     submitVehicleForm(container, event.currentTarget as HTMLFormElement);
@@ -414,10 +479,12 @@ function deleteVehicle(vehicleId: string): void {
 
 function submitVehicleForm(container: HTMLElement, form: HTMLFormElement): void {
   const data = new FormData(form);
-  const name = String(data.get("name") ?? "").trim();
+    const name = String(data.get("name") ?? "").trim();
   const yearRaw = String(data.get("year") ?? "").trim();
   const averageRaw = String(data.get("averageAnnual") ?? "").trim();
   const mileageRaw = String(data.get("mileage") ?? "").trim();
+  const imageUrlRaw = String(data.get("imageUrl") ?? "").trim();
+  const imageUrl = imageUrlRaw === "" ? null : imageUrlRaw;
 
   const year = yearRaw === "" ? null : Number(toLatinDigits(yearRaw));
   const average = averageRaw === "" ? null : Number(toLatinDigits(averageRaw));
@@ -431,6 +498,7 @@ function submitVehicleForm(container: HTMLElement, form: HTMLFormElement): void 
     year,
     fuelType: null,
     averageAnnualDistance: average,
+    imageUrl,
   });
   const mileageErrors = mileage != null ? validateMileage(mileage) : [];
   if (errors.length > 0 || mileageErrors.length > 0) {
@@ -453,6 +521,7 @@ function submitVehicleForm(container: HTMLElement, form: HTMLFormElement): void 
       vehicle.name = name;
       vehicle.year = year;
       vehicle.averageAnnualDistance = average;
+      vehicle.imageUrl = imageUrl;
       vehicle.updatedAt = now;
       // Only treat the mileage as a new reading when it actually changed.
       if (mileage != null && mileage !== vehicle.currentOdometer) {
@@ -475,6 +544,7 @@ function submitVehicleForm(container: HTMLElement, form: HTMLFormElement): void 
       year,
       fuelType: null,
       averageAnnualDistance: average,
+      imageUrl,
       currentOdometer: mileage,
       odometerUpdatedAt: mileage != null ? now : null,
       createdAt: now,

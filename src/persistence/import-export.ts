@@ -292,6 +292,9 @@ function validateVehicles(
       { type: "string", allowNull: true },
       (v) => Number.isFinite(Date.parse(v)),
     );
+    if ("imageUrl" in row) {
+      checkField(issues, row, "imageUrl", `${path}.imageUrl`, { type: "string", allowNull: true });
+    }
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
     checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
   });

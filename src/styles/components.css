@@ -2090,6 +2090,70 @@ button.date-field__heading:hover {
   height: 24px;
 }
 
+/* Shared vehicle avatar (image or fallback icon) */
+.vehicle-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--md-shape-medium);
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+.vehicle-avatar--row {
+  width: 52px;
+  height: 52px;
+}
+.vehicle-avatar--sm {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--md-shape-small);
+}
+.vehicle-avatar--icon {
+  padding: 10px;
+}
+.vehicle-avatar--icon svg {
+  width: 24px;
+  height: 24px;
+}
+.vehicle-avatar--sm.vehicle-avatar--icon {
+  padding: 6px;
+}
+.vehicle-avatar--sm.vehicle-avatar--icon svg {
+  width: 16px;
+  height: 16px;
+}
+.vehicle-avatar--image .vehicle-avatar__fallback {
+  display: none;
+}
+.vehicle-avatar.is-fallback .vehicle-avatar__img {
+  display: none;
+}
+.vehicle-avatar.is-fallback .vehicle-avatar__fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.vehicle-avatar.is-fallback .vehicle-avatar__fallback svg {
+  width: 24px;
+  height: 24px;
+}
+.vehicle-avatar__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  border-radius: inherit;
+}
+
 .vehicle-row__info {
   flex: 1;
   min-width: 0;
@@ -5177,4 +5241,48 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
   .expenses-panel--fab {
     padding-bottom: 112px;
   }
+}
+
+/* Vehicle image preview in add/edit form */
+.vehicle-image-preview {
+  display: flex;
+  align-items: center;
+  gap: var(--md-space-3);
+  margin-top: var(--md-space-2);
+  min-height: 64px;
+}
+.vehicle-image-preview__img {
+  width: 64px;
+  height: 64px;
+  border-radius: var(--md-shape-medium);
+  object-fit: cover;
+  object-position: center;
+  display: none;
+}
+.vehicle-image-preview.has-image .vehicle-image-preview__img {
+  display: block;
+}
+.vehicle-image-preview__fallback {
+  display: none;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--md-shape-medium);
+  background-color: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.vehicle-image-preview:not(.has-image) .vehicle-image-preview__fallback,
+.vehicle-image-preview.is-error .vehicle-image-preview__fallback {
+  display: inline-flex;
+}
+.vehicle-image-preview.is-error .vehicle-image-preview__fallback {
+  opacity: 0.5;
+}
+.vehicle-image-preview__status {
+  font-size: var(--md-typescale-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.vehicle-image-preview__actions {
+  margin-top: var(--md-space-1);
 }

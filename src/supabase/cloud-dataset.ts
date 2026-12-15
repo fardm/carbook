@@ -120,6 +120,7 @@ export interface VehicleRow {
   year: number | null;
   fuel_type: string | null;
   average_annual_distance: number | null;
+  image_url: string | null;
   current_odometer: number | null;
   odometer_updated_at: string | null;
   created_at: string;
@@ -294,6 +295,7 @@ export function datasetToVehicleRows(dataset: Dataset, userId: string): VehicleR
     year: v.year,
     fuel_type: v.fuelType,
     average_annual_distance: v.averageAnnualDistance,
+    image_url: v.imageUrl ?? null,
     current_odometer: v.currentOdometer,
     odometer_updated_at: v.odometerUpdatedAt,
     created_at: v.createdAt,
@@ -652,6 +654,7 @@ function rowToVehicle(row: VehicleRow): Vehicle {
     year: row.year != null ? Number(row.year) : null,
     fuelType: (row.fuel_type as Vehicle["fuelType"]) ?? null,
     averageAnnualDistance: row.average_annual_distance != null ? Number(row.average_annual_distance) : null,
+    imageUrl: typeof row.image_url === "string" && row.image_url !== "" ? row.image_url : null,
     currentOdometer: row.current_odometer != null ? Number(row.current_odometer) : null,
     odometerUpdatedAt: row.odometer_updated_at ?? null,
     createdAt: row.created_at,

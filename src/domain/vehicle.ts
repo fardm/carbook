@@ -11,6 +11,8 @@ export interface VehicleInput {
   fuelType: FuelType | null;
   /** Approximate km/year; null when unknown. Only used for date estimation (§11). */
   averageAnnualDistance: number | null;
+  /** Optional direct URL of a custom image for this vehicle. */
+  imageUrl?: string | null;
 }
 
 export type VehicleError = "nameRequired" | "yearInvalid" | "averageInvalid";
