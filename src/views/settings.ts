@@ -15,6 +15,7 @@ import {
 } from "../persistence/import-export";
 import { commitImport } from "../services/import-service";
 import { store } from "../state/store";
+import { auth } from "../supabase/auth";
 import { createId } from "../domain/ids";
 import { ensureDefaultExpenseCategories } from "./expenses";
 import { escHtml } from "../ui/escape";
@@ -371,17 +372,8 @@ function previewHtml(pending: { fileName: string; dataset: Dataset }): string {
 const OTHER_EXPENSE_KEYS = ["expenses", "otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const;
 
 function expenseCategoriesCardHtml(dataset: Dataset): string {
-  const defaults = dataset.expenseCategories.filter((c) => c.isDefault);
   const custom = dataset.expenseCategories.filter((c) => !c.isDefault);
-  const defaultRows = defaults
-    .map(
-      (c) => `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--md-sys-color-outline-variant);">
-          <span>${escHtml(c.name)}</span>
-          <span style="font-size:12px;color:var(--md-sys-color-on-surface-variant);">پیش‌فرض</span>
-        </div>`,
-    )
-    .join("");
+  const isAuthenticated = !!auth.getUser();
   const customRows = custom
     .map(
       (c) => `
@@ -389,7 +381,7 @@ function expenseCategoriesCardHtml(dataset: Dataset): string {
           <span>${escHtml(c.name)}</span>
           <div style="display:flex;gap:4px;">
             <button type="button" class="btn btn--text js-settings-category-edit" data-category-id="${escHtml(c.id)}" aria-label="ویرایش"><span data-icon="pencil"></span></button>
-            <button type="button" class="btn btn--text btn--danger js-settings-category-delete" data-category-id="${escHtml(c.id)}" aria-label="حذف"><span data-icon="trash-2"></span></button>
+            <button type="button" class="btn btn--danger-text js-settings-category-delete" data-category-id="${escHtml(c.id)}" aria-label="حذف"><span data-icon="trash-2"></span></button>
           </div>
         </div>`,
     )
@@ -397,11 +389,10 @@ function expenseCategoriesCardHtml(dataset: Dataset): string {
   return `
     <section class="card">
       <h2 class="card__title">مدیریت دسته‌بندی‌های هزینه</h2>
-      <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
-        <button type="button" class="btn btn--secondary js-settings-category-add">افزودن دسته‌بندی</button>
+      <div>${customRows || "<p style=\"font-size:13px;color:var(--md-sys-color-on-surface-variant);\">دسته‌بندی‌ای وجود ندارد.</p>"}</div>
+      <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+        <button type="button" class="btn btn--secondary js-settings-category-add" ${isAuthenticated ? "" : "disabled"}>افزودن دسته‌بندی</button>
       </div>
-      ${defaults.length > 0 ? `<div style="margin-bottom:8px;"><div style="font-size:12px;color:var(--md-sys-color-on-surface-variant);margin-bottom:4px;">پیش‌فرض</div>${defaultRows}</div>` : ""}
-      <div><div style="font-size:12px;color:var(--md-sys-color-on-surface-variant);margin-bottom:4px;">اختصاصی</div>${customRows || "<p style=\"font-size:13px;color:var(--md-sys-color-on-surface-variant);\">دسته‌بندی اختصاصی‌ای وجود ندارد.</p>"}</div>
     </section>
   `;
 }
