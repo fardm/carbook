@@ -230,9 +230,6 @@ function tiresListHtml(): string {
     // link to the vehicle page. Nothing else renders without a vehicle.
     return `
       <div class="page-header"><h1 class="view-title">${t("tires.title")}</h1></div>
-      <div class="services-toolbar-row">
-        <div class="services-toolbar tire-toolbar">${tireVehicleGroupHtml(dataset, null)}</div>
-      </div>
       <section class="card services-empty">
         <span class="services-empty__icon" data-icon="car-front"></span>
         <p class="services-empty__text">${t("services.noVehicles")}</p>
@@ -240,7 +237,12 @@ function tiresListHtml(): string {
       </section>
     `;
   }
-  const vehicleId = resolveVehicleId()!;
+  const dataset2 = store.get();
+  const activeId = dataset2.settings.defaultVehicleId;
+  const vehicleId =
+    activeId && dataset2.vehicles.some((v) => v.id === activeId)
+      ? activeId
+      : dataset2.vehicles[0]!.id;
   state.vehicleId = vehicleId;
 
   return `
@@ -250,7 +252,6 @@ function tiresListHtml(): string {
 
     <div class="services-toolbar-row">
       <div class="services-toolbar tire-toolbar">
-        ${tireVehicleGroupHtml(dataset, vehicleId)}
         <div class="page-header__actions tire-page-actions">
           <div class="fab-menu fab-menu--topbar${state.listMenuOpen ? " fab-menu--open" : ""}">
             ${tiresListOperationsMenuHtml(state.listMenuOpen, true)}
@@ -279,61 +280,6 @@ function accordionHtml(title: string, bodyHtml: string): string {
         <div class="tire-accordion__body">${bodyHtml}</div>
       </details>
     </section>
-  `;
-}
-
-/**
- * Vehicle picker, copied from the services toolbar: a button that opens a
- * popover list. The tire set always belongs to exactly one vehicle, so every
- * action on the page (install, edit, rotate, replace, history, reminder)
- * works on the selected vehicle only.
- *
- * Rendered in the toolbar row under the page title, as its own group next to
- * the action buttons.
- */
-function tireVehicleGroupHtml(
-  dataset: ReturnType<typeof store.get>,
-  selectedId: string | null,
-): string {
-  const selectedVehicle = dataset.vehicles.find((v) => v.id === selectedId) ?? null;
-  const triggerLabel = selectedVehicle
-    ? escHtml(selectedVehicle.name)
-    : escHtml(t("tires.vehicleLabel"));
-  const disabled = dataset.vehicles.length === 0;
-  const items = dataset.vehicles
-    .map(
-      (vehicle) => `
-        <button type="button" class="card-menu__item js-tire-vehicle-option"
-          data-vehicle-id="${escHtml(vehicle.id)}"
-          aria-pressed="${vehicle.id === selectedId}">
-          ${escHtml(vehicle.name)}
-          ${
-            vehicle.id === selectedId
-              ? `<span class="card-menu__check" aria-hidden="true" data-icon="circle-check"></span>`
-              : ""
-          }
-        </button>`,
-    )
-    .join("");
-  return `
-      <div class="services-toolbar__controls">
-        <div class="vehicle-menu${state.vehicleMenuOpen ? " vehicle-menu--open" : ""}">
-          ${state.vehicleMenuOpen ? `<div class="card-menu__backdrop js-tire-vehicle-menu-close"></div>` : ""}
-          <button type="button" class="btn btn--secondary vehicle-menu__trigger js-tire-vehicle-menu-toggle"
-            aria-haspopup="true" aria-expanded="${state.vehicleMenuOpen}"
-            aria-label="${escHtml(t("tires.vehicleLabel"))}"
-            ${disabled ? "disabled" : ""}>
-            <span data-icon="car" aria-hidden="true"></span>
-            ${triggerLabel}
-            <span class="vehicle-menu__chevron" data-icon="chevron-right" aria-hidden="true"></span>
-          </button>
-          ${
-            state.vehicleMenuOpen
-              ? `<div class="card-menu__popover vehicle-menu__popover" role="menu">${items}</div>`
-              : ""
-          }
-        </div>
-      </div>
   `;
 }
 
@@ -1943,32 +1889,6 @@ function bind(container: HTMLElement): void {
     button.addEventListener("click", () => {
       const id = button.dataset.id;
       if (id) window.location.hash = tireDetailHash(id);
-    });
-  });
-  // Vehicle picker: open/close the popover and switch the whole page's
-  // vehicle. Every list/modal below reads the same selected vehicle.
-  container.querySelectorAll<HTMLButtonElement>(".js-tire-vehicle-menu-toggle").forEach((button) => {
-    button.addEventListener("click", () => {
-      state.vehicleMenuOpen = !state.vehicleMenuOpen;
-      redraw(container);
-    });
-  });
-  container.querySelectorAll<HTMLElement>(".js-tire-vehicle-menu-close").forEach((element) => {
-    element.addEventListener("click", () => {
-      state.vehicleMenuOpen = false;
-      redraw(container);
-    });
-  });
-  container.querySelectorAll<HTMLButtonElement>(".js-tire-vehicle-option").forEach((button) => {
-    button.addEventListener("click", () => {
-      const id = button.dataset.vehicleId;
-      if (id) {
-        state.vehicleId = id;
-        closeForm();
-        state.replaceSelection = [];
-      }
-      state.vehicleMenuOpen = false;
-      redraw(container);
     });
   });
 

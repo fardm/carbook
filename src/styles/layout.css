@@ -187,16 +187,10 @@
 
 /* --- Bottom navigation (mobile only) --- */
 @media (max-width: 899.98px) {
+  /* Bottom navigation removed in Phase 4; navigation lives in the
+   * right-hand drawer opened by the hamburger in the app bar. */
   .nav {
-    position: fixed;
-    inset-inline: 0;
-    bottom: 0;
-    z-index: 20;
-    height: var(--md-nav-height);
-    flex-direction: row;
-    justify-content: center;
-    border-top: 1px solid var(--md-sys-color-outline-variant);
-    padding-bottom: env(safe-area-inset-bottom);
+    display: none;
   }
 
   .nav__list {
@@ -385,11 +379,11 @@
 .nav-drawer__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: var(--md-space-2);
-  padding: var(--md-space-1) var(--md-space-2) var(--md-space-3);
+  padding: var(--md-space-1) var(--md-space-2) var(--md-space-2);
   margin-bottom: var(--md-space-2);
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  border-bottom: none;
 }
 
 .nav-drawer__title {
@@ -536,18 +530,39 @@
   .nav__vehicle-picker__add {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: var(--md-space-2);
     text-decoration: none;
-    border-top: 1px solid var(--md-sys-color-outline-variant);
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-shape-medium);
     margin-top: var(--md-space-1);
-    padding-top: var(--md-space-2);
+    padding: var(--md-space-2) var(--md-space-3);
+    color: var(--md-sys-color-on-surface);
+    background-color: transparent;
+    font-weight: 500;
+  }
+
+  .nav__vehicle-picker__add:hover {
+    background-color: var(--md-sys-color-surface-container-high);
+  }
+
+  .nav__vehicle-picker__empty {
+    padding: var(--md-space-2) var(--md-space-3);
+    font-size: var(--md-typescale-body-small);
+    color: var(--md-sys-color-on-surface-variant);
+    text-align: center;
   }
 
   .nav__sections {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     gap: var(--md-space-3);
     width: 100%;
+  }
+
+  .nav__section--general {
+    margin-top: auto;
   }
 
   .nav__section {
@@ -571,4 +586,163 @@
     gap: var(--md-space-1);
     width: 100%;
   }
+}
+
+/* Mobile drawer mirrors the desktop sidebar. */
+.nav-drawer__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-3);
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+
+.nav-drawer .nav__vehicle-picker {
+  display: block;
+  position: relative;
+  margin: 0 var(--md-space-1) var(--md-space-3);
+}
+
+.nav-drawer .nav__vehicle-picker__trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--md-space-2);
+  min-height: 44px;
+  padding: var(--md-space-2) var(--md-space-3);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-large);
+  background-color: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nav-drawer .nav__vehicle-picker__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.nav-drawer .nav__vehicle-picker__menu {
+  display: none;
+  position: static;
+  flex-direction: column;
+  gap: var(--md-space-1);
+  padding: var(--md-space-2);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-large);
+  background-color: var(--md-sys-color-surface-container);
+  max-height: 240px;
+  overflow-y: auto;
+  margin-top: var(--md-space-2);
+}
+
+.nav-drawer .nav__vehicle-picker.is-open .nav__vehicle-picker__menu {
+  display: flex;
+}
+
+.nav-drawer .nav__vehicle-picker__option {
+  width: 100%;
+  text-align: start;
+  padding: var(--md-space-2) var(--md-space-3);
+  border: none;
+  border-radius: var(--md-shape-medium);
+  background: none;
+  color: var(--md-sys-color-on-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nav-drawer .nav__vehicle-picker__option:hover {
+  background-color: var(--md-sys-color-surface-container-high);
+}
+
+.nav-drawer .nav__vehicle-picker__option.is-active {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+
+.nav-drawer .nav__vehicle-picker__add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--md-space-2);
+  text-decoration: none;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--md-shape-medium);
+  margin-top: var(--md-space-1);
+  padding: var(--md-space-2) var(--md-space-3);
+  color: var(--md-sys-color-on-surface);
+  background-color: transparent;
+  font-weight: 500;
+}
+
+.nav-drawer .nav__vehicle-picker__empty {
+  padding: var(--md-space-2) var(--md-space-3);
+  font-size: var(--md-typescale-body-small);
+  color: var(--md-sys-color-on-surface-variant);
+  text-align: center;
+}
+
+.nav-drawer .nav__sections {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--md-space-3);
+  width: 100%;
+}
+
+.nav-drawer .nav__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+}
+
+.nav-drawer .nav__section--general {
+  margin-top: auto;
+}
+
+.nav-drawer .nav__list--drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-space-1);
+  width: 100%;
+}
+
+.nav-drawer .nav__list--drawer .nav__item {
+  flex: 0 0 auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: var(--md-space-3);
+  min-height: 48px;
+  padding-inline: var(--md-space-3);
+  border-radius: var(--md-shape-large);
+  font-size: var(--md-typescale-body-medium);
+  font-weight: 500;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.nav-drawer .nav__list--drawer .nav__item svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.nav-drawer .nav__list--drawer .nav__item[aria-current="page"] {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+
+.nav-drawer .nav__list--drawer .nav__item:hover:not([aria-current="page"]) {
+  background-color: var(--md-sys-color-surface-container-high);
+}
+
+.nav-drawer .nav__list--drawer .nav__item[aria-current="page"]::before {
+  display: none;
 }

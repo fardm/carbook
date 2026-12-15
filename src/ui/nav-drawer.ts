@@ -1,47 +1,45 @@
-/**
- * Mobile "بیشتر" drawer.
- *
- * The mobile bottom bar keeps four entries: خودروها، سرویس‌ها، یادآوری‌ها and
- * بیشتر. The بیشتر button slides a panel in from the physical LEFT side with
- * every navigation entry in the same order as the desktop dashboard:
- * خودروها، سرویس‌ها، لاستیک‌ها، یادآوری‌ها، تنظیمات، ورود / ثبت‌نام.
- *
- * The panel reuses the shared .nav__item markup, so labels, icons, active
- * state (set by main.ts setActiveNav) and the account click behaviour stay in
- * one place. Desktop never shows it (CSS hides the whole drawer at >=900px).
- */
-
 import { t } from "../i18n";
 import { applyIcons } from "./icons";
 import { navRoutes } from "./router";
 import { navAccountItemHtml, onNavAccountClicked } from "./account";
+import { vehiclePickerHtml, bindVehiclePicker } from "./vehicle-picker";
 
 const DRAWER_ID = "nav-drawer";
 
 function drawerContentHtml(): string {
-  const items = navRoutes
-    .map(
-      (route) => `
-        <a class="nav__item" href="#${route.hash}" data-route="${route.id}">
-          <span data-icon="${route.icon}"></span>
-          <span>${t(`nav.${route.id}` as const)}</span>
-        </a>
-      `,
-    )
-    .join("");
+  const vehicleRoutes = navRoutes.filter((r) =>
+    ["maintenance", "repairs", "tires", "reminders", "expenses"].includes(r.id),
+  );
+  const generalRoutes = navRoutes.filter((r) => ["settings"].includes(r.id));
+  const routeItem = (route: (typeof navRoutes)[number]) => `
+    <a class="nav__item" href="#${route.hash}" data-route="${route.id}">
+      <span data-icon="${route.icon}"></span>
+      <span>${t(`nav.${route.id}` as const)}</span>
+    </a>`;
   return `
     <div class="nav-drawer__scrim js-drawer-close" aria-hidden="true"></div>
-    <aside class="nav-drawer__panel" role="dialog" aria-modal="true" aria-label="${t("nav.more")}">
-      <div class="nav-drawer__head">
-        <span class="nav-drawer__title">${t("nav.more")}</span>
+    <aside class="nav-drawer__panel" role="dialog" aria-modal="true" aria-label="منو">
+      <div class="nav-drawer__head nav-drawer__head--minimal">
         <button type="button" class="icon-btn js-drawer-close" aria-label="${t("common.close")}">
           <span data-icon="x"></span>
         </button>
       </div>
-      <nav class="nav-drawer__list">
-        ${items}
-        ${navAccountItemHtml()}
-      </nav>
+      <div class="nav-drawer__body">
+        ${vehiclePickerHtml()}
+        <div class="nav__sections">
+          <section class="nav__section">
+            <div class="nav__list nav__list--drawer">
+              ${vehicleRoutes.map(routeItem).join("")}
+            </div>
+          </section>
+          <section class="nav__section nav__section--general">
+            <div class="nav__list nav__list--drawer">
+              ${generalRoutes.map(routeItem).join("")}
+              ${navAccountItemHtml()}
+            </div>
+          </section>
+        </div>
+      </div>
     </aside>
   `;
 }
@@ -57,7 +55,6 @@ function ensureDrawer(): HTMLElement {
   drawer.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
-    // Outside click (scrim) and the × button both dismiss the panel.
     if (target.closest(".js-drawer-close")) {
       closeNavDrawer();
       return;
@@ -67,8 +64,8 @@ function ensureDrawer(): HTMLElement {
       onNavAccountClicked();
       return;
     }
-    // Choosing a route closes the panel; the anchor does the navigation.
     if (target.closest("a.nav__item")) closeNavDrawer();
+    // keep picker open/close handling via bindVehiclePicker
   });
   drawer.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeNavDrawer();
@@ -77,24 +74,24 @@ function ensureDrawer(): HTMLElement {
   return drawer;
 }
 
-/** Renders (or re-renders) the drawer content; call after auth changes. */
 export function mountNavDrawer(): void {
   const drawer = ensureDrawer();
   drawer.innerHTML = drawerContentHtml();
   applyIcons();
+  bindVehiclePicker();
 }
 
 export function openNavDrawer(): void {
   const drawer = document.getElementById(DRAWER_ID);
   if (!drawer) return;
-  // CSS handles visibility + the slide transition; no display switch, so the
-  // open state is applied synchronously (works even in a throttled tab).
+  bindVehiclePicker();
   drawer.classList.add("nav-drawer--open");
-  drawer.querySelector<HTMLElement>(".js-drawer-close")?.focus();
+  document.body.classList.add("nav-drawer-open");
 }
 
 export function closeNavDrawer(): void {
   const drawer = document.getElementById(DRAWER_ID);
   if (!drawer) return;
   drawer.classList.remove("nav-drawer--open");
+  document.body.classList.remove("nav-drawer-open");
 }

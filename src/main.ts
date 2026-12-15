@@ -21,7 +21,6 @@ import {
   runReminderCheck,
 } from "./domain/reminder-checker";
 import { store } from "./state/store";
-import { escHtml } from "./ui/escape";
 import {
   WRITE_ERROR_EVENT,
   isAuthRequiredError,
@@ -34,38 +33,7 @@ import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/components.css";
 
-let vehiclePickerOpen = false;
-
-function vehiclePickerHtml(): string {
-  const dataset = store.get();
-  const activeId = dataset.settings.defaultVehicleId;
-  const active = dataset.vehicles.find((v) => v.id === activeId) ?? dataset.vehicles[0] ?? null;
-  const label = active ? escHtml(active.name) : t("vehicle.noVehicles");
-  return `
-    <div class="nav__vehicle-picker ${vehiclePickerOpen ? "is-open" : ""}">
-      <button type="button" class="nav__vehicle-picker__trigger js-vehicle-picker-toggle"
-        aria-expanded="${vehiclePickerOpen}" aria-haspopup="listbox">
-        <span class="nav__vehicle-picker__label">${label}</span>
-        <span data-icon="chevron-down" aria-hidden="true"></span>
-      </button>
-      <div class="nav__vehicle-picker__menu" role="listbox">
-        ${dataset.vehicles
-          .map(
-            (v) => `
-            <button type="button" class="nav__vehicle-picker__option ${v.id === active?.id ? "is-active" : ""}"
-              data-id="${escHtml(v.id)}" role="option" aria-selected="${v.id === active?.id}">
-              ${escHtml(v.name)}
-            </button>`,
-          )
-          .join("")}
-        <a class="nav__vehicle-picker__option nav__vehicle-picker__add" href="#/vehicle">
-          <span data-icon="plus" aria-hidden="true"></span>
-          ${t("vehicle.addVehicle")}
-        </a>
-      </div>
-    </div>
-  `;
-}
+import { vehiclePickerHtml, bindVehiclePicker } from "./ui/vehicle-picker";
 
 function renderNav(): void {
   const nav = document.getElementById("app-nav");
@@ -73,7 +41,7 @@ function renderNav(): void {
   const vehicleRoutes = navRoutes.filter((r) =>
     ["maintenance", "repairs", "tires", "reminders", "expenses"].includes(r.id),
   );
-  const generalRoutes = navRoutes.filter((r) => ["vehicle", "settings"].includes(r.id));
+  const generalRoutes = navRoutes.filter((r) => ["settings"].includes(r.id));
   const routeItem = (route: (typeof navRoutes)[number]) => `
     <a class="nav__item" href="#${route.hash}" data-route="${route.id}">
       <span data-icon="${route.icon}"></span>
@@ -90,13 +58,11 @@ function renderNav(): void {
     ${vehiclePickerHtml()}
     <div class="nav__sections">
       <section class="nav__section">
-        <div class="nav__section-title">${t("nav.vehicleSection")}</div>
         <div class="nav__list nav__list--desktop">
           ${vehicleRoutes.map(routeItem).join("")}
         </div>
       </section>
-      <section class="nav__section">
-        <div class="nav__section-title">${t("nav.generalSection")}</div>
+      <section class="nav__section nav__section--general">
         <div class="nav__list nav__list--desktop">
           ${generalRoutes.map(routeItem).join("")}
           ${navAccountItemHtml()}
@@ -190,41 +156,6 @@ function render(): void {
   applyIcons();
 }
 
-function bindVehiclePicker(): void {
-  document.querySelectorAll<HTMLButtonElement>(".js-vehicle-picker-toggle").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      vehiclePickerOpen = !vehiclePickerOpen;
-      const picker = button.closest<HTMLElement>(".nav__vehicle-picker");
-      if (picker) {
-        picker.classList.toggle("is-open", vehiclePickerOpen);
-        button.setAttribute("aria-expanded", String(vehiclePickerOpen));
-      }
-    });
-  });
-  document.querySelectorAll<HTMLButtonElement>(".nav__vehicle-picker__option[data-id]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const id = button.dataset.id ?? null;
-      if (id) {
-        store.update((draft) => {
-          draft.settings.defaultVehicleId = id;
-        });
-      }
-      vehiclePickerOpen = false;
-      const picker = button.closest<HTMLElement>(".nav__vehicle-picker");
-      picker?.classList.remove("is-open");
-    });
-  });
-  document.addEventListener("click", (event) => {
-    const target = event.target as HTMLElement | null;
-    if (!target?.closest(".nav__vehicle-picker")) {
-      if (vehiclePickerOpen) {
-        vehiclePickerOpen = false;
-        document.querySelectorAll<HTMLElement>(".nav__vehicle-picker").forEach((p) => p.classList.remove("is-open"));
-      }
-    }
-  });
-}
 
 /** Re-renders ONLY the navigation (auth state changes the account item;
  * routes never change). Cheaper than renderNav + keeps the current page
@@ -232,14 +163,21 @@ function bindVehiclePicker(): void {
 function refreshNavAccountItem(): void {
   const nav = document.getElementById("app-nav");
   if (!nav) return;
-  const list = nav.querySelector(".nav__list");
-  if (!list) return;
-  const accountItem = list.querySelector(".nav__item--account");
-  if (!accountItem) return;
-  accountItem.outerHTML = navAccountItemHtml();
+  const accountItems = nav.querySelectorAll(".nav__item--account");
+  if (accountItems.length === 0) return;
+  accountItems.forEach((accountItem) => {
+    accountItem.outerHTML = navAccountItemHtml();
+  });
   applyIcons();
   // The drawer shows the same account entry; refresh its label too.
   mountNavDrawer();
+}
+
+/** Wires the hamburger button (mobile) to open the nav drawer. */
+function bindHamburger(): void {
+  document.querySelectorAll<HTMLElement>(".js-hamburger").forEach((button) => {
+    button.addEventListener("click", () => openNavDrawer());
+  });
 }
 
 /** Wires the account nav button: authenticated → Account page, guest →
@@ -299,6 +237,7 @@ function boot(): void {
   renderNav();
   setAppTitles();
   bindNavAccount();
+  bindHamburger();
   render();
   window.addEventListener("hashchange", render);
   registerServiceWorker();
