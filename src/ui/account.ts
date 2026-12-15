@@ -5,7 +5,7 @@ import { escHtml } from "../ui/escape";
 import { hashFor } from "../ui/router";
 import { auth } from "../supabase/auth";
 import { mapAuthError, validateEmail, validatePassword } from "../supabase/errors";
-import { afterAuthenticated } from "../views/account";
+import { applyAuthState } from "../supabase/data-source";
 import { googleLogoHtml } from "../ui/google-logo";
 
 /**
@@ -19,10 +19,8 @@ import { googleLogoHtml } from "../ui/google-logo";
  *     signed-in users get the dedicated Account page at #/account instead).
  *   - Authenticated: navigates to the Account page like any other route.
  *
- * Guest→cloud migration: right after signing in, if the local guest dataset
- * holds meaningful data, a one-time offer appears on the Account page
- * (see views/account.ts). The local data is NEVER deleted — only read for
- * the upload.
+ * After signing in the data layer swaps the store to the user's Supabase
+ * repository (the single source of truth for all user data).
  */
 
 /* ------------------------------------------------------------------ */
@@ -101,8 +99,8 @@ export function openAccountModal(): void {
   unsubscribeAuth = auth.subscribe(async () => {
     const user = auth.getUser();
     if (user && modalOpen) {
-      // User authenticated via OAuth callback; close modal and complete login flow
-      await afterAuthenticated();
+      // User authenticated via OAuth callback; complete login flow
+      await applyAuthState();
       closeAccountModal();
       showLoginToast();
       window.location.hash = hashFor("account");
@@ -264,12 +262,12 @@ async function submitAuthForm(form: HTMLFormElement): Promise<void> {
       // With "Confirm email" disabled (project setting), signUp returns an
       // active session and the user enters the app immediately.
       if (auth.getUser()) {
-        await afterAuthenticated();
+        await applyAuthState();
         loginSucceeded = true;
       }
     } else {
       await auth.signIn(email, password);
-      await afterAuthenticated();
+      await applyAuthState();
       loginSucceeded = true;
     }
   } catch (error) {
@@ -279,9 +277,7 @@ async function submitAuthForm(form: HTMLFormElement): Promise<void> {
     if (loginSucceeded) {
       closeAccountModal();
       showLoginToast();
-      // Enter the app on the Account page: it carries the one-time
-      // guest→cloud migration offer (when guest data exists) plus the new
-      // account management actions.
+      // Enter the app on the Account page with the account management actions.
       window.location.hash = hashFor("account");
     } else {
       drawModal();
@@ -296,7 +292,7 @@ async function submitGoogleAuth(): Promise<void> {
   try {
     await auth.signInWithGoogle();
     // OAuth redirects away; on return, the existing onAuthStateChange
-    // listener will handle the session and afterAuthenticated will be called.
+    // listener handles the session and swaps the repository to Supabase.
   } catch (error) {
     state.errorKey = mapAuthError(error);
     state.busy = false;

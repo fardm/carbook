@@ -21,12 +21,13 @@ import {
 } from "./cloud-dataset";
 
 /**
- * Supabase-backed AsyncRepository — the cloud half of the data layer.
+ * Supabase-backed AsyncRepository — the ONLY persistence backend for user
+ * data.
  *
- * The WHOLE dataset is read/written per save (the same envelope the local
- * IndexedDB repository persists), translated to per-user rows through
- * cloud-dataset.ts. RLS on every table guarantees a user can only ever
- * touch their own rows; the client holds the publishable (anon) key only.
+ * The WHOLE dataset is read/written per save, translated to per-user rows
+ * through cloud-dataset.ts. RLS on every table guarantees a user can only
+ * ever touch their own rows; the client holds the publishable (anon) key
+ * only. Writes require an authenticated session (auth.uid() in the RPC).
  *
  * Saves go through the `replace_user_dataset` RPC, which replaces the whole
  * user dataset in one PostgreSQL transaction (delete + insert) with ownership
@@ -87,7 +88,7 @@ export class SupabaseRepository implements AsyncRepository {
     await this.replaceDataset(dataset);
   }
 
-  /** Atomic replacement used by normal saves and by guest→cloud migration.
+  /** Atomic replacement used by normal saves.
    * `requireEmpty` makes the database reject the write if any data row exists,
    * so a race can never overwrite an account that became non-empty. */
   async replaceDataset(

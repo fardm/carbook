@@ -1,12 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Tire, TirePosition } from "../src/domain/tire-types";
-import {
-  createRepository,
-  type Repository,
-  type StorageBackend,
-} from "../src/persistence/repository";
+import type { Repository } from "../src/persistence/repository";
 import { store } from "../src/state/store";
+import { createTestRepository, memoryBackend } from "./helpers/test-repository";
 import { tireDetailHash } from "../src/ui/router";
 import { renderTires } from "../src/views/tires";
 
@@ -30,15 +27,6 @@ if (typeof window.matchMedia !== "function") {
       dispatchEvent: () => false,
     }),
   });
-}
-
-function memoryBackend(): StorageBackend {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
 }
 
 function tire(id: string, position: TirePosition, status: Tire["status"] = "active"): Tire {
@@ -108,7 +96,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.setRepository(createRepository(memoryBackend()));
+  await store.setRepository(createTestRepository(memoryBackend()));
 });
 
 afterEach(() => {
@@ -254,6 +242,7 @@ describe("move save", () => {
       load: () => store.get(),
       save: () => undefined,
       clear: () => undefined,
+      canWrite: () => true,
       flush: () => Promise.reject(new Error("ذخیره‌سازی ابری ناموفق بود")),
     };
     await store.setRepository(failing);
@@ -430,6 +419,7 @@ describe("edit, delete and restore save", () => {
       load: () => store.get(),
       save: () => undefined,
       clear: () => undefined,
+      canWrite: () => true,
       flush: () => Promise.reject(new Error("ذخیره‌سازی ابری ناموفق بود")),
     };
     await store.setRepository(failing);

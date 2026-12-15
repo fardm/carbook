@@ -13,10 +13,6 @@
       (function () {
         try {
           var saved = localStorage.getItem("carbook-landing-theme");
-          if (!saved) {
-            var stored = JSON.parse(localStorage.getItem("car-maintenance-tracker.dataset"));
-            saved = stored && stored.settings && stored.settings.theme;
-          }
           var dark =
             saved === "dark" ||
             (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);

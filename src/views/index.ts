@@ -23,9 +23,8 @@ const views: Record<RouteId, ViewRenderer> = {
 };
 
 export function renderView(routeId: RouteId, container: HTMLElement): (() => void) | void {
-  // Leaving the Account page resets its view-local form/offer state; module
-  // state must never leak into the next visit. The page's one-time guest→
-  // cloud migration offer survives navigation on purpose (see views/account.ts).
+  // Leaving the Account page resets its view-local form state; module state
+  // must never leak into the next visit.
   if (routeId !== "account") leaveAccountView();
   return views[routeId](container);
 }

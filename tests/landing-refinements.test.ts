@@ -140,8 +140,9 @@ describe("Landing Page Refinements Specification", () => {
       expect(document.querySelector(".landing-header")).not.toBeNull();
       expect(document.querySelector(".landing-footer")).not.toBeNull();
       expect(privacyHtml).toContain("سیاست حفظ حریم خصوصی");
-      expect(privacyHtml).toContain("داده‌های محلی در مرورگر");
+      expect(privacyHtml).toContain("ذخیره‌سازی داده‌های خودرو");
       expect(privacyHtml).toContain("داده‌های مرتبط با حساب کاربری");
+      expect(privacyHtml).not.toContain("IndexedDB");
     });
 
     it("terms page shares landing header and footer and has concise terms of service", () => {

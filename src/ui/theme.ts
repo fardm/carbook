@@ -21,6 +21,9 @@ export const THEME_COLORS: Record<ResolvedTheme, string> = {
   dark: "#151619", // dark surface (tokens.css)
 };
 
+/** localStorage key caching only the UI theme preference for pre-paint. */
+export const THEME_STORAGE_KEY = "carbook-theme";
+
 /** Pure resolution: light/dark win; system follows the OS query. */
 export function resolveTheme(preference: ThemePreference, systemDark: boolean): ResolvedTheme {
   if (preference === "light") return "light";
@@ -58,6 +61,11 @@ function sync(preference: ThemePreference): void {
   removeSystemListener?.();
   removeSystemListener = null;
   applyTheme(preference);
+  try {
+    globalThis.localStorage?.setItem(THEME_STORAGE_KEY, preference);
+  } catch {
+    /* private mode or storage full: theme still applies for this session */
+  }
   if (preference === "system") {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (): void => applyTheme("system");

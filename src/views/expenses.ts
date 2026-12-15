@@ -148,6 +148,8 @@ function writeSortState(value: SortState): void {
 }
 
 export function ensureDefaultExpenseCategories(): void {
+  // Guests have a read-only dataset: never attempt a write during render.
+  if (!store.canWrite()) return;
   const dataset = store.get();
   if (dataset.expenseCategories.length > 0) return;
   const now = new Date().toISOString();

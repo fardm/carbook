@@ -3,73 +3,47 @@ import { createId } from "../domain/ids";
 import { canonicalIconForCatalogId } from "../domain/service-icon";
 import type { Dataset, Settings } from "../domain/types";
 import { normalizeReminders } from "./reminder-normalize";
-import { reportWriteError } from "./write-errors";
+import { AuthRequiredError } from "./write-errors";
 
 /**
- * Centralized persistence layer (§39): the whole dataset lives under ONE
- * storage key as a versioned JSON envelope. Full structural validation
- * of user-imported data is Phase 10; loading here is defensive only — corrupt
- * or unsupported storage must never crash the app.
- * 
- * Phase 1: Migration from localStorage to IndexedDB while maintaining
- * backward compatibility and same Repository interface.
+ * Dataset repository contracts and defensive normalization.
+ *
+ * Supabase is the ONLY persistence backend for user data (see
+ * supabase/repository.ts). Guest sessions use a read-only repository that
+ * returns the empty default dataset and rejects every write.
  */
-
-export const STORAGE_KEY = "car-maintenance-tracker.dataset";
-
-export interface StorageBackend {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-  removeItem(key: string): void;
-}
-
-function memoryBackend(): StorageBackend {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
-}
-
-/** Real localStorage in the browser; an in-memory fallback elsewhere (tests). */
-export function browserStorage(): StorageBackend {
-  const ls = (globalThis as { localStorage?: Storage }).localStorage;
-  return ls ?? memoryBackend();
-}
 
 export interface Repository {
   load(): Dataset;
   save(dataset: Dataset): void;
   clear(): void;
-  /** Promise for the repository's own initial async load, if any. Resolves
-   * once load() reflects the real stored data (Store.ready awaits it). */
+  /** Whether this repository may persist writes for the current user. */
+  canWrite(): boolean;
+  /** Promise for the repository's own initial async load, if any. */
   initialLoad?(): Promise<void>;
-  /** Awaits completion of all queued async write operations. Fire-and-forget
-   * saves need this before a repository swap (e.g. before migrating guest
-   * data to the cloud, so nothing is lost mid-flight). */
+  /** Awaits completion of all queued async write operations. */
   flush?(): Promise<void>;
 }
 
-export function createRepository(backend: StorageBackend): Repository {
+/** Read-only repository used for guests: no local storage, no writes. */
+export function createReadOnlyRepository(): Repository {
   return {
     load(): Dataset {
-      const raw = backend.getItem(STORAGE_KEY);
-      if (raw == null) return defaultDataset();
-      return loadFromString(raw);
+      return defaultDataset();
     },
-    save(dataset: Dataset): void {
-      backend.setItem(STORAGE_KEY, JSON.stringify(stampVersion(dataset)));
+    save(): void {
+      throw new AuthRequiredError();
     },
     clear(): void {
-      backend.removeItem(STORAGE_KEY);
+      throw new AuthRequiredError();
+    },
+    canWrite(): boolean {
+      return false;
     },
   };
 }
 
-/**
- * Async repository interface for IndexedDB and other async storage backends.
- */
+/** Async repository interface implemented by the Supabase backend. */
 export interface AsyncRepository {
   load(): Promise<Dataset>;
   save(dataset: Dataset): Promise<void>;
@@ -77,146 +51,16 @@ export interface AsyncRepository {
 }
 
 /**
- * IndexedDB-backed repository implementation.
- * 
- * Uses a single object store "dataset" with key "app" to store the entire
- * Dataset JSON envelope, matching the localStorage single-key pattern.
- */
-export class IndexedDBRepository implements AsyncRepository {
-  private readonly dbName: string;
-  private readonly storeName: string;
-  private readonly key: string;
-  private dbPromise: Promise<IDBDatabase> | null = null;
-
-  constructor(dbName = "car-maintenance-tracker", storeName = "dataset", key = "app") {
-    this.dbName = dbName;
-    this.storeName = storeName;
-    this.key = key;
-  }
-
-  /**
-   * Opens the IndexedDB database, creating it if necessary.
-   * Uses a singleton promise to avoid multiple open attempts.
-   */
-  private async openDB(): Promise<IDBDatabase> {
-    if (this.dbPromise) {
-      return this.dbPromise;
-    }
-
-    this.dbPromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(this.dbName, 1);
-
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result);
-
-      request.onupgradeneeded = (event) => {
-        const db = (event.target as IDBOpenDBRequest).result;
-        // Create object store if it doesn't exist
-        if (!db.objectStoreNames.contains(this.storeName)) {
-          db.createObjectStore(this.storeName);
-        }
-      };
-    });
-
-    return this.dbPromise;
-  }
-
-  /**
-   * Performs a transaction on the dataset store.
-   * @param mode - "readonly" or "readwrite"
-   * @param operation - Function that receives the store and returns a result
-   */
-  private async transaction<T>(
-    mode: IDBTransactionMode,
-    operation: (store: IDBObjectStore) => IDBRequest<T> | Promise<T>
-  ): Promise<T> {
-    const db = await this.openDB();
-    const transaction = db.transaction(this.storeName, mode);
-    const store = transaction.objectStore(this.storeName);
-    
-    const requestOrPromise = operation(store);
-    
-    if (requestOrPromise instanceof IDBRequest) {
-      return new Promise((resolve, reject) => {
-        requestOrPromise.onerror = () => reject(requestOrPromise.error);
-        requestOrPromise.onsuccess = () => resolve(requestOrPromise.result);
-      });
-    } else {
-      return requestOrPromise;
-    }
-  }
-
-  async load(): Promise<Dataset> {
-    try {
-      const raw = await this.transaction("readonly", (store) => 
-        store.get(this.key)
-      );
-
-      if (raw == null) {
-        return defaultDataset();
-      }
-
-      // Handle both string storage (backward compat) and direct object storage
-      if (typeof raw === "string") {
-        return loadFromString(raw);
-      } else if (typeof raw === "object" && raw !== null) {
-        // Already parsed object from previous save
-        return loadFromString(JSON.stringify(raw));
-      } else {
-        console.warn("[persistence] Invalid stored data format in IndexedDB; starting fresh.");
-        return defaultDataset();
-      }
-    } catch (error) {
-      console.warn("[persistence] IndexedDB load failed:", error);
-      return defaultDataset();
-    }
-  }
-
-  async save(dataset: Dataset): Promise<void> {
-    try {
-      await this.transaction("readwrite", (store) => {
-        // Store as object for efficiency (avoids JSON.parse on load)
-        const stamped = { ...dataset, version: CURRENT_VERSION };
-        return store.put(stamped, this.key);
-      });
-    } catch (error) {
-      console.warn("[persistence] IndexedDB save failed:", error);
-      // Fail silently - data not persisted but app continues
-    }
-  }
-
-  async clear(): Promise<void> {
-    try {
-      await this.transaction("readwrite", (store) => 
-        store.delete(this.key)
-      );
-    } catch (error) {
-      console.warn("[persistence] IndexedDB clear failed:", error);
-    }
-  }
-
-  /**
-   * Closes the database connection (primarily for testing).
-   */
-  async close(): Promise<void> {
-    if (this.dbPromise) {
-      const db = await this.dbPromise;
-      db.close();
-      this.dbPromise = null;
-    }
-  }
-}
-
-/**
  * Adapter that wraps an AsyncRepository to provide the synchronous
  * Repository interface expected by Store.
- * 
- * This adapter queues operations to avoid race conditions and provides
- * synchronous fallbacks when async operations are in progress.
+ *
+ * Saves are queued in order; Store.update awaits flush() BEFORE applying the
+ * dataset in memory, so a failed backend write never appears as saved.
  */
 export class SyncRepositoryAdapter implements Repository {
   private readonly asyncRepo: AsyncRepository;
-  private loadPromise: Promise<Dataset> | null = null;
+  private loadDone: Promise<void>;
+  private loadError: unknown = null;
   private savePromise: Promise<void> | null = null;
   private clearPromise: Promise<void> | null = null;
   /** Last failed queued write, rethrown by flush() and cleared once read. */
@@ -225,35 +69,33 @@ export class SyncRepositoryAdapter implements Repository {
 
   constructor(asyncRepo: AsyncRepository) {
     this.asyncRepo = asyncRepo;
-    // Initialize with default dataset, will be replaced by async load
     this.cachedDataset = defaultDataset();
-    
-    // Start async load in background
-    this.loadPromise = this.asyncRepo.load();
-    this.loadPromise.then(dataset => {
-      this.cachedDataset = dataset;
-      this.loadPromise = null;
-    }).catch(() => {
-      this.loadPromise = null;
+    const raw = this.asyncRepo.load().then(
+      (dataset) => {
+        this.cachedDataset = dataset;
+      },
+      (error: unknown) => {
+        this.loadError = error;
+      },
+    );
+    // Never leave the internal load rejection unhandled; callers observe it
+    // through initialLoad().
+    this.loadDone = raw;
+  }
+
+  /** Resolves once the background load settled; rejects if it failed. */
+  initialLoad(): Promise<void> {
+    return this.loadDone.then(() => {
+      if (this.loadError != null) throw this.loadError;
     });
   }
 
-  /** Promise that resolves once the background load has settled and the
-   * cache reflects the real stored data (Store.ready awaits this).
-   * Rejects if the async load failed, so callers can detect failures
-   * and avoid swapping to a backend that couldn't load its data. */
-  initialLoad(): Promise<void> {
-    if (this.loadPromise) return this.loadPromise.then(() => undefined);
-    return Promise.resolve();
+  canWrite(): boolean {
+    return true;
   }
 
-  /** Resolves when every queued save/clear has been handed to the async
-   * backend (used before a repository swap so no write is lost).
-   *
-   * Rejects with the backend error when a queued write failed, so a caller
-   * that must confirm the write (tire operations) never reports success for
-   * data that was not stored. The error is reported once: after it is thrown
-   * it is cleared. */
+  /** Resolves when every queued save/clear has reached the async backend.
+   * Rejects with the backend error when a queued write failed. */
   flush(): Promise<void> {
     return (this.savePromise ?? Promise.resolve())
       .catch(() => undefined)
@@ -266,87 +108,53 @@ export class SyncRepositoryAdapter implements Repository {
   }
 
   load(): Dataset {
-    // If async load is still in progress, return cached dataset
-    // The store will get updated when async load completes
     return this.cachedDataset;
   }
 
   save(dataset: Dataset): void {
     this.cachedDataset = dataset;
-    
-    // Chain save operations to avoid race conditions
+
     const previousSave = this.savePromise || Promise.resolve();
-    this.savePromise = previousSave.then(() => 
-      this.asyncRepo.save(dataset)
-    ).then(() => {
-      // A later successful write stores the latest dataset, so an older
-      // failure no longer describes the stored state.
-      this.writeError = null;
-      this.savePromise = null;
-    }).catch((error: unknown) => {
-      // Never swallow a backend failure: record it for flush() and report it
-      // for background (fire-and-forget) writes that nobody awaits.
-      this.writeError = error;
-      reportWriteError(error);
-      this.savePromise = null;
-    });
-    
-    // Don't wait for completion - fire and forget
+    this.savePromise = previousSave
+      .then(() => this.asyncRepo.save(dataset))
+      .then(() => {
+        // A later successful write stores the latest dataset, so an older
+        // failure no longer describes the stored state.
+        this.writeError = null;
+        this.savePromise = null;
+      })
+      .catch((error: unknown) => {
+        // Record the failure for flush(); Store reports it and keeps the
+        // previous in-memory dataset.
+        this.writeError = error;
+        this.savePromise = null;
+      });
   }
 
   clear(): void {
-    // Update cache immediately
     this.cachedDataset = defaultDataset();
-    
-    // Chain clear operations
     const previousClear = this.clearPromise || Promise.resolve();
-    this.clearPromise = previousClear.then(() => 
-      this.asyncRepo.clear()
-    ).then(() => {
-      this.clearPromise = null;
-    }).catch(() => {
-      this.clearPromise = null;
-    });
-    
-    // Also chain any pending save to avoid conflicts
-    if (this.savePromise) {
-      this.savePromise = this.savePromise.then(() => 
-        this.asyncRepo.clear()
-      ).then(() => {
-        this.savePromise = null;
-      }).catch(() => {
-        this.savePromise = null;
+    this.clearPromise = previousClear
+      .then(() => this.asyncRepo.clear())
+      .then(() => {
+        this.clearPromise = null;
+      })
+      .catch((error: unknown) => {
+        this.writeError = error;
+        this.clearPromise = null;
       });
+    if (this.savePromise) {
+      this.savePromise = this.savePromise
+        .then(() => this.asyncRepo.clear())
+        .then(() => {
+          this.savePromise = null;
+        })
+        .catch((error: unknown) => {
+          this.writeError = error;
+          this.savePromise = null;
+        });
     }
   }
-}
-
-/**
- * Creates a repository that uses IndexedDB with synchronous adapter.
- */
-export function createIndexedDBRepository(): Repository {
-  const indexedDBRepo = new IndexedDBRepository();
-  return new SyncRepositoryAdapter(indexedDBRepo);
-}
-
-/**
- * Creates a repository using the best available storage backend.
- * Phase 1: Prefers IndexedDB when available, falls back to localStorage.
- * Maintains backward compatibility by migrating data from localStorage on first use.
- */
-export function createDefaultRepository(): Repository {
-  // Check if IndexedDB is available (browser context)
-  if (typeof indexedDB !== 'undefined') {
-    try {
-      // Use IndexedDB repository
-      return createIndexedDBRepository();
-    } catch (error) {
-      console.warn('[persistence] IndexedDB repository creation failed, falling back to localStorage:', error);
-    }
-  }
-  
-  // Fallback to localStorage
-  return createRepository(browserStorage());
 }
 
 /**
@@ -662,11 +470,6 @@ function normalizeSettings(raw: unknown, fallback: Settings): Settings {
         ? raw.defaultVehicleId
         : null,
   };
-}
-
-/** Always persists with the current schema version stamped (§40). */
-function stampVersion(dataset: Dataset): Dataset {
-  return { ...dataset, version: CURRENT_VERSION };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

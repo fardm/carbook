@@ -12,7 +12,7 @@
  * app under /app.
  *
  * Notes:
- * - Data stays in localStorage and is NEVER cached here — a stale asset
+ * - User data lives in Supabase and is NEVER cached here — a stale asset
  *   cache must never look like the source of truth.
  * - The `CACHE` name is the release version: bump it when deploying new
  *   assets so old hashed files are evicted (see activate handler).

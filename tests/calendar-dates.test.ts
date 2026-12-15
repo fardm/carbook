@@ -11,6 +11,7 @@ import {
 } from "../src/domain/calendar";
 import { defaultDataset } from "../src/domain/defaults";
 import { store } from "../src/state/store";
+import { createTestRepository } from "./helpers/test-repository";
 
 describe("formatDate — display in each calendar", () => {
   it("formats ISO dates in Solar Hijri with Persian month names", () => {
@@ -99,7 +100,8 @@ describe("calendar switching — same stored date, different presentation", () =
     expect(formatDate(iso, "gregorian")).toBe("۴ سپتامبر ۲۰۲۶");
   });
 
-  it("the store preference drives the default formatDate output", () => {
+  it("the store preference drives the default formatDate output", async () => {
+    await store.setRepository(createTestRepository());
     const original = store.get();
     try {
       const gregorian = defaultDataset();

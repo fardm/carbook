@@ -3,7 +3,6 @@ import { t } from "../i18n";
 import { escHtml } from "../ui/escape";
 import { applyIcons } from "../ui/icons";
 import { bindFloatingFields } from "../ui/floating-field";
-import { store } from "../state/store";
 import { auth } from "../supabase/auth";
 import { getSupabase } from "../supabase/client";
 import {
@@ -11,13 +10,7 @@ import {
   passwordsMatch,
   validatePassword,
 } from "../supabase/errors";
-import {
-  applyAuthState,
-  currentGuestRepository,
-  reloadActiveRepository,
-} from "../supabase/data-source";
-import { hasMeaningfulData, countDataset, type DatasetCounts } from "../supabase/cloud-dataset";
-import { cloudAccountHasData, migrateGuestDataToCloud } from "../supabase/migration";
+import { applyAuthState } from "../supabase/data-source";
 import { loadDisplayName, saveDisplayName } from "../supabase/profile";
 import { deleteAccount } from "../supabase/delete-account";
 
@@ -37,18 +30,12 @@ import { deleteAccount } from "../supabase/delete-account";
  * project's .modal component, like add/edit/delete vehicle); the update
  * itself goes through Supabase Auth (`auth.updateUser({ password })`) — no
  * password is ever stored or managed by this app.
- *
- * Guest→cloud migration: when the user signs in while the local guest
- * dataset holds meaningful data, the one-time offer is shown here (the same
- * offer that used to live inside the account modal). The local data is
- * NEVER deleted — only read for the upload.
  */
 
 /* ------------------------------------------------------------------ */
 /* State (module-local, like the other views)                          */
 /* ------------------------------------------------------------------ */
 
-type MigrationChoice = "pending" | "accepted" | "declined";
 type Modal = null | "password" | "logout" | "delete";
 
 interface AccountViewState {
@@ -64,10 +51,6 @@ interface AccountViewState {
   /** Half-typed modal fields, preserved across re-renders (the same seam
    * the vehicle/item forms use). Keyed by input id. */
   formValues: Record<string, string>;
-  /** Migration offer state after a fresh sign-in. */
-  migration: (MigrationChoice | "offer") | null;
-  migrationCounts: DatasetCounts | null;
-  migrationErrorKey: string | null;
   /** Display name from public.profiles; null = not loaded yet. */
   name: string | null;
   nameLoaded: boolean;
@@ -85,9 +68,6 @@ const state: AccountViewState = {
   confirmErrorKey: null,
   changeErrorKey: null,
   formValues: {},
-  migration: null,
-  migrationCounts: null,
-  migrationErrorKey: null,
   name: null,
   nameLoaded: false,
   editingName: false,
@@ -113,9 +93,6 @@ export function leaveAccountView(): void {
   state.deleteErrorKey = null;
   state.nameLoaded = false;
   state.name = null;
-  // Migration state survives navigation on purpose: it is a ONE-TIME offer
-  // after sign-in, not page-local form state. It is consumed by showing the
-  // offer (accepted / declined) or by the next auth transition.
 }
 
 /* ------------------------------------------------------------------ */
@@ -230,7 +207,6 @@ function accountViewHtml(): string {
     ${passwordModalHtml()}
     ${logoutConfirmModalHtml()}
     ${deleteModalHtml()}
-    ${migrationModalHtml()}
   `;
 }
 
@@ -377,59 +353,6 @@ function logoutConfirmModalHtml(): string {
   `;
 }
 
-/* --- One-time guest→account transfer modal (after a fresh sign-in) --- */
-
-/**
- * The transfer offer, shown as a MODAL (the project's .modal component) and
- * ONLY in the one case that needs a decision: the user just signed in, this
- * browser holds local CarBook data, and the account is still empty (the
- * offer state is resolved in afterAuthenticated — never set blindly).
- *
- * Clicking outside does not dismiss it (project modal rule); the user must
- * pick one of the two explicit actions.
- */
-function migrationModalHtml(): string {
-  if (state.migration !== "offer" || !state.migrationCounts) return "";
-  const counts = state.migrationCounts;
-  const countsText = t("account.migrationCounts")
-    .replace("{vehicles}", String(counts.vehicles))
-    .replace("{items}", String(counts.items))
-    .replace("{services}", String(counts.services))
-    .replace("{reminders}", String(counts.reminders))
-    .replace("{tires}", String(counts.tires))
-    .replace("{tireEvents}", String(counts.tireEvents))
-    .replace("{tireEventItems}", String(counts.tireEventItems))
-    .replace("{repairs}", String(counts.repairs))
-    .replace("{repairHistory}", String(counts.repairHistory))
-    .replace("{expenses}", String(counts.expenses))
-    .replace("{expenseCategories}", String(counts.expenseCategories));
-  const errorHtml = state.migrationErrorKey
-    ? `<div class="box box--error" role="alert"><span>${escHtml(t(state.migrationErrorKey as never))}</span></div>`
-    : "";
-  return `
-    <div class="modal-overlay account-overlay">
-      <div class="modal account-modal" role="dialog" aria-modal="true" aria-label="${t("account.migrationTitle")}">
-        <div class="modal__head">
-          <div class="form__title">${t("account.migrationTitle")}</div>
-        </div>
-        <div class="form">
-          <p class="card__text">${t("account.migrationIntro")}</p>
-          <p class="account-migration__counts">${escHtml(countsText)}</p>
-          ${errorHtml}
-          <div class="form__actions">
-            <button type="button" class="btn btn--text js-migration-decline" ${state.busy ? "disabled" : ""}>
-              ${t("account.migrationDecline")}
-            </button>
-            <button type="button" class="btn btn--filled js-migration-accept" ${state.busy ? "disabled" : ""}>
-              ${state.busy ? `<span class="account-spinner" data-icon="loader-circle"></span>${t("account.working")}` : t("account.migrationButton")}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  `;
-}
-
 /* ------------------------------------------------------------------ */
 /* Events                                                              */
 /* ------------------------------------------------------------------ */
@@ -505,13 +428,6 @@ function bind(container: HTMLElement): void {
   container.querySelector(".js-logout-confirm")?.addEventListener("click", () => {
     closeModal();
     void performLogout(container);
-  });
-  container.querySelector(".js-migration-accept")?.addEventListener("click", () => {
-    void performMigration(container);
-  });
-  container.querySelector(".js-migration-decline")?.addEventListener("click", () => {
-    state.migration = "declined";
-    redraw(container);
   });
 }
 
@@ -678,94 +594,11 @@ async function performLogout(container: HTMLElement): Promise<void> {
   try {
     await auth.signOut();
     // onAuthStateChange → auth subscribers → applyAuthState() swaps the
-    // store back to IndexedDB; the auth subscription above navigates the
-    // page back to the default route.
+    // store to the read-only guest repository; the auth subscription above
+    // navigates the page back to the default route.
   } catch (error) {
     state.changeErrorKey = mapAuthError(error);
     redraw(container);
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Guest→cloud migration (same flow the modal used to own)             */
-/* ------------------------------------------------------------------ */
-
-/* Snapshot of the GUEST dataset taken at sign-in, kept for the one-time
- * migration offer (module-local, one sign-in at a time). */
-let lastGuestSnapshot: ReturnType<typeof store.get> | null = null;
-
-/** Runs once after a successful sign-in: snapshot the guest dataset, swap
- * the data layer to the cloud backend, then prepare the one-time migration
- * offer if the guest data was meaningful. Called from ui/account.ts. */
-export async function afterAuthenticated(): Promise<void> {
-  const user = auth.getUser();
-  if (!user) return;
-  // Snapshot the GUEST dataset straight from the guest repository (NOT from
-  // the store): the auth listener may already have swapped the store to the
-  // user's cloud backend, and IndexedDB must never be read through the
-  // wrong lens. Waiting for initialLoad guarantees the async IndexedDB load
-  // has settled before we read it.
-  const guestRepo = currentGuestRepository();
-  await guestRepo.initialLoad?.().catch(() => undefined);
-  await guestRepo.flush?.().catch(() => undefined);
-  const guestSnapshot = guestRepo.load();
-  // Swap the store to the user's Supabase repository (idempotent if the
-  // auth listener already did it).
-  await applyAuthState();
-  // Offer the transfer ONLY when BOTH hold:
-  //   - this browser has meaningful local CarBook data, and
-  //   - the account is still empty.
-  // Any other combination does NOTHING: no modal, no merge, no overwrite and
-  // no local deletion (an account with data keeps its own data; local data
-  // stays untouched on this browser).
-  const client = getSupabase();
-  state.migration = "pending";
-  state.migrationCounts = null;
-  state.migrationErrorKey = null;
-  if (client && hasMeaningfulData(guestSnapshot)) {
-    let accountEmpty = false;
-    try {
-      accountEmpty = !(await cloudAccountHasData(client, user.id));
-    } catch {
-      // Could not confirm the account is empty (network/RLS): stay silent
-      // rather than risk offering a transfer into an account that has data.
-      accountEmpty = false;
-    }
-    if (accountEmpty) {
-      state.migration = "offer";
-      state.migrationCounts = countDataset(guestSnapshot);
-    }
-  }
-  // Keep a reference for the transfer upload (reads local data only).
-  lastGuestSnapshot = guestSnapshot;
-}
-
-async function performMigration(container: HTMLElement): Promise<void> {
-  const client = getSupabase();
-  const user = auth.getUser();
-  const dataset = lastGuestSnapshot;
-  if (!client || !user || !dataset) {
-    state.migration = "declined";
-    redraw(container);
-    return;
-  }
-  state.busy = true;
-  redraw(container);
-  const result = await migrateGuestDataToCloud(client, user.id, dataset);
-  state.busy = false;
-  if (result.status === "migrated") {
-    state.migration = "accepted";
-    state.migrationErrorKey = null;
-    // Reload the store from the cloud so the migrated rows are visible.
-    await reloadActiveRepository();
-  } else if (result.status === "conflict") {
-    state.migration = "declined";
-    state.migrationErrorKey = "account.migrationConflict";
-  } else if (result.status === "error") {
-    // Keep the offer open for retry; local data is untouched.
-    state.migrationErrorKey = "account.errors.migrationFailed";
-  } else {
-    state.migration = "declined";
-  }
-  redraw(container);
-}

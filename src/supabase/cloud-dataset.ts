@@ -19,7 +19,7 @@ import type {
 
 /**
  * Cloud dataset mapping — the ONLY translation between the app's Dataset
- * envelope (exactly the shape IndexedDB stores) and per-user Supabase rows.
+ * envelope and per-user Supabase rows.
  *
  * The schema mirrors the ACTUAL data model — no parallel or simplified
  * variant: every entity keeps its client-generated id (a string, stored in a
@@ -797,7 +797,7 @@ function rowToSettings(row: SettingsRow): Settings {
 /* Migration support: counts + id conversion of a local dataset        */
 /* ------------------------------------------------------------------ */
 
-/** Describes a local (guest) dataset for the migration prompt. */
+/** Describes a dataset's entity counts (backup preview / diagnostics). */
 export interface DatasetCounts {
   vehicles: number;
   items: number;

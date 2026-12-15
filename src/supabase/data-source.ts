@@ -1,6 +1,6 @@
 import { store } from "../state/store";
 import {
-  createDefaultRepository,
+  createReadOnlyRepository,
   SyncRepositoryAdapter,
   type Repository,
 } from "../persistence/repository";
@@ -13,33 +13,21 @@ import { SupabaseRepository } from "./repository";
  * persistence backend is active:
  *
  *   if authenticated  →  SupabaseRepository (user's own rows, RLS-scoped)
- *   else (guest)      →  existing IndexedDB repository (untouched behavior)
+ *   else (guest)      →  read-only repository (empty dataset, writes rejected)
  *
- * UI components never see or choose the backend; they use the store as
- * before. This module listens to auth transitions and swaps the store's
- * repository at exactly the right moments, so the UI can never display the
- * previous user's cloud data in guest mode (or vice versa).
- *
- * There is NO continuous IndexedDB ↔ Supabase synchronization: each mode
- * has exactly one source of truth (IndexedDB for guests, Supabase for
- * authenticated users), and switching modes swaps repositories atomically.
+ * Supabase is the single source of truth for all user data. Guest mode is
+ * read-only: no local database, no fallback storage, no guest migration.
+ * This module listens to auth transitions and swaps the store's repository
+ * atomically so the UI never shows one user's data to another.
  */
 
-/** The guest repository is a process-wide singleton (IndexedDB). */
-let guestRepository: Repository | null = null;
-
-function getGuestRepository(): Repository {
-  if (!guestRepository) {
-    guestRepository = createDefaultRepository();
-  }
-  return guestRepository;
-}
+/** Read-only guest repository: load returns the default dataset; save/clear
+ * throw AuthRequiredError (enforced again in the store and repository). */
+const guestRepository: Repository = createReadOnlyRepository();
 
 function repositoryForUser(userId: string): Repository | null {
   const client = getSupabase();
   if (!client) return null;
-  // The cloud repository is async; wrap it in the same synchronous adapter
-  // the guest IndexedDB repository uses, so the store keeps ONE interface.
   return new SyncRepositoryAdapter(new SupabaseRepository(client, userId));
 }
 
@@ -56,16 +44,9 @@ let lastAppliedUserId: string | null | undefined = undefined;
  * Supabase session from localStorage), then applies the correct repository
  * for the restored session. Views must await this before their first data
  * read (main.ts does).
- *
- * Ordering: the auth-event subscription is registered BEFORE the initial
- * apply, and both funnel through the same serialized swap chain. So if a
- * login/logout event arrives while the initial swap is still in flight, it
- * is queued behind it instead of being lost — the first decision about the
- * active backend always happens after auth state is final.
  */
 export async function initializeDataSource(): Promise<void> {
   await auth.initialize();
-  // Subsequent login/logout transitions swap the backend immediately.
   auth.subscribe(() => {
     void applyAuthState();
   });
@@ -75,10 +56,7 @@ export async function initializeDataSource(): Promise<void> {
 /**
  * Applies the backend matching the CURRENT auth state:
  *   - authenticated → swap the store to that user's Supabase repository;
- *   - guest → swap back to the guest IndexedDB repository.
- * Idempotent per user (TOKEN_REFRESHED etc. are no-ops). After logout the
- * in-memory dataset comes from IndexedDB only — no cloud row is ever copied
- * into guest storage.
+ *   - guest → swap to the read-only guest repository (empty dataset).
  */
 export function applyAuthState(): Promise<void> {
   const next = swapChain.then(applyAuthStateInner);
@@ -88,66 +66,28 @@ export function applyAuthState(): Promise<void> {
 
 async function applyAuthStateInner(): Promise<void> {
   const user = auth.getUser();
-  // Same backend already active (e.g. periodic TOKEN_REFRESHED) → no-op.
-  // `undefined` means NOTHING was applied yet and must never match the
-  // guest state (null): treating "no decision made" as "guest active"
-  // would skip the initial guest bind and let a stale dataset survive a
-  // repository swap.
   if (user?.id != null && user.id === lastAppliedUserId) return;
   if (user == null && lastAppliedUserId === null) return;
   if (user) {
     const cloudRepository = repositoryForUser(user.id);
-    if (!cloudRepository) return; // no Supabase env — stay in guest mode
+    if (!cloudRepository) {
+      // No Supabase env: there is no writable backend, stay read-only.
+      lastAppliedUserId = null;
+      await store.setRepository(guestRepository);
+      return;
+    }
     const ok = await store.setRepository(cloudRepository);
-    // Only mark the backend as active if the load succeeded. A failed
-    // load must NOT set lastAppliedUserId so the next auth event retries
-    // the swap instead of treating the stale backend as current.
+    // Only mark the backend as active if the load succeeded, so the next auth
+    // event retries a failed swap instead of keeping a stale backend.
     if (ok) lastAppliedUserId = user.id;
     return;
   }
-  // Guest mode: flush any queued local writes first, then re-bind to the
-  // (untouched) guest repository.
   lastAppliedUserId = null;
-  const guest = getGuestRepository();
-  await guest.flush?.().catch(() => undefined);
-  await store.setRepository(guest);
+  await store.setRepository(guestRepository);
 }
 
-/**
- * Forces a fresh load from the backend matching the current auth state.
- * Used after the guest→cloud migration so the just-uploaded rows appear
- * without waiting for a new auth event.
- */
-export async function reloadActiveRepository(): Promise<void> {
-  const next = swapChain.then(reloadActiveRepositoryInner);
-  swapChain = next.catch(() => undefined);
-  return next;
-}
-
-async function reloadActiveRepositoryInner(): Promise<void> {
-  const user = auth.getUser();
-  if (user) {
-    const cloudRepository = repositoryForUser(user.id);
-    if (cloudRepository) {
-      const ok = await store.setRepository(cloudRepository);
-      if (ok) lastAppliedUserId = user.id;
-      return;
-    }
-  }
-  lastAppliedUserId = null;
-  const guest = getGuestRepository();
-  await guest.flush?.().catch(() => undefined);
-  await store.setRepository(guest);
-}
-
-/** The active guest repository (used by the migration flow). */
-export function currentGuestRepository(): Repository {
-  return getGuestRepository();
-}
-
-/** Test hook: forget applied state + guest singleton between tests. */
+/** Test hook: forget applied state between tests. */
 export function resetDataSourceForTests(): void {
-  guestRepository = null;
   lastAppliedUserId = undefined;
   swapChain = Promise.resolve();
 }

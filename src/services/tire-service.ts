@@ -120,16 +120,14 @@ async function commitTireWrite<T>(
   action: (draft: Dataset) => T,
   failureMessage: string,
 ): Promise<T> {
-  await store.ready().catch(() => undefined);
-  const before = store.get();
   let result: T | undefined;
-  store.update((draft) => {
-    result = action(draft);
-  });
   try {
-    await store.flush();
+    // store.commit applies the mutation ONLY after Supabase confirms it and
+    // rejects with the real backend error otherwise (no optimistic state).
+    await store.commit((draft) => {
+      result = action(draft);
+    });
   } catch (error) {
-    store.restore(before);
     throw new Error(writeErrorMessage(error) ?? failureMessage);
   }
   return result as T;
@@ -258,7 +256,7 @@ export interface TireReminderParams {
  * same Reminder entity, validation and list as service reminders; it is saved
  * only when the user confirms the form.
  */
-export function saveTireReminder(params: TireReminderParams): Reminder {
+export async function saveTireReminder(params: TireReminderParams): Promise<Reminder> {
   const dataset = store.get();
   const tire = dataset.tires.find((candidate) => candidate.id === params.tireId);
   if (!tire || tire.status !== "active") throw new Error("لاستیک فعال یافت نشد");
@@ -285,7 +283,7 @@ export function saveTireReminder(params: TireReminderParams): Reminder {
   const now = new Date().toISOString();
   let saved: Reminder | null = null;
 
-  store.update((draft) => {
+  await store.commit((draft) => {
     const existing = draft.reminders.find((reminder) => reminder.tireId === tire.id);
     if (existing) {
       existing.title = title;
@@ -330,10 +328,10 @@ export function saveTireReminder(params: TireReminderParams): Reminder {
  * links it by id. Deactivation or replacement detaches and disables the link
  * (see deactivateTire).
  */
-export function createTireReminder(
+export async function createTireReminder(
   tireId: string,
   options?: { title?: string; leadDays?: number },
-): void {
+): Promise<void> {
   const dataset: Dataset = store.get();
   const tire = dataset.tires.find((candidate) => candidate.id === tireId);
   if (!tire || tire.status !== "active") throw new Error("لاستیک فعال یافت نشد");
@@ -348,7 +346,7 @@ export function createTireReminder(
   );
   const now = new Date().toISOString();
 
-  store.update((draft) => {
+  await store.commit((draft) => {
     draft.reminders.push({
       id: createId(),
       vehicleId: tire.vehicleId,

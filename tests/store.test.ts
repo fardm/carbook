@@ -1,20 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { defaultDataset } from "../src/domain/defaults";
 import type { Dataset } from "../src/domain/types";
-import { createRepository, type StorageBackend } from "../src/persistence/repository";
 import { Store } from "../src/state/store";
-
-function memoryBackend(): StorageBackend {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
-}
+import { createTestRepository, memoryBackend } from "./helpers/test-repository";
 
 function freshStore(): Store {
-  return new Store(createRepository(memoryBackend()));
+  return new Store(createTestRepository(memoryBackend()));
 }
 
 describe("Store", () => {
@@ -49,7 +40,7 @@ describe("Store", () => {
 
   it("persists updates so a new store on the same backend sees them", () => {
     const backend = memoryBackend();
-    const first = new Store(createRepository(backend));
+    const first = new Store(createTestRepository(backend));
     first.update((draft) => {
       draft.vehicles.push({
         id: "v1",
@@ -66,7 +57,7 @@ describe("Store", () => {
       });
     });
 
-    const second = new Store(createRepository(backend));
+    const second = new Store(createTestRepository(backend));
     expect(second.get().vehicles[0].currentOdometer).toBe(104500);
   });
 
@@ -93,5 +84,17 @@ describe("Store", () => {
     unsubscribe();
     store.update(() => {});
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("a guest store is read-only and rejects writes without changing data", async () => {
+    const guest = new Store();
+    const before = guest.get();
+    await expect(
+      guest.commit((draft) => {
+        draft.exportedAt = "2026-01-01T00:00:00.000Z";
+      }),
+    ).rejects.toMatchObject({ name: "AuthRequiredError" });
+    expect(guest.get()).toBe(before);
+    expect(guest.canWrite()).toBe(false);
   });
 });

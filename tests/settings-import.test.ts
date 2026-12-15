@@ -2,20 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultDataset } from "../src/domain/defaults";
 import type { Dataset } from "../src/domain/types";
-import { createRepository, type Repository, type StorageBackend } from "../src/persistence/repository";
+import type { Repository } from "../src/persistence/repository";
 import { store } from "../src/state/store";
 import { renderSettings } from "../src/views/settings";
+import { createTestRepository, memoryBackend } from "./helpers/test-repository";
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-function memoryBackend(): StorageBackend {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
-}
 
 function backupDataset(): Dataset {
   const dataset = defaultDataset();
@@ -65,14 +57,14 @@ async function chooseBackup(container: HTMLElement, dataset: Dataset): Promise<v
 let disposers: Array<() => void> = [];
 
 beforeEach(async () => {
-  await store.setRepository(createRepository(memoryBackend()));
+  await store.setRepository(createTestRepository(memoryBackend()));
 });
 
 afterEach(async () => {
   for (const dispose of disposers) dispose();
   disposers = [];
   document.body.innerHTML = "";
-  await store.setRepository(createRepository(memoryBackend()));
+  await store.setRepository(createTestRepository(memoryBackend()));
 });
 
 describe("settings import confirmation", () => {
@@ -85,6 +77,7 @@ describe("settings import confirmation", () => {
       load: () => defaultDataset(),
       save: () => undefined,
       clear: () => undefined,
+      canWrite: () => true,
       flush: () => flushPromise,
     };
     await store.setRepository(repository);
@@ -118,6 +111,7 @@ describe("settings import confirmation", () => {
       load: () => defaultDataset(),
       save: () => undefined,
       clear: () => undefined,
+      canWrite: () => true,
       flush: () => flushPromise,
     };
     await store.setRepository(repository);

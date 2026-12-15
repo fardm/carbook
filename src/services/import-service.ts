@@ -4,28 +4,17 @@ import { remapDatasetIds } from "../domain/id-remap";
 /**
  * Import confirmation service.
  *
- * Replaces the whole dataset with fresh ids, waits for the backend to confirm
- * the write, and rolls the in-memory dataset back if storage fails. The view
- * reports success only after this promise resolves.
+ * Replaces the whole dataset with fresh ids and waits for the backend to
+ * confirm the write. The Store applies the new dataset only after Supabase
+ * confirms it, so a failed write leaves the previous dataset untouched and
+ * the promise rejects with the real error.
  */
 export interface ImportStore {
-  ready(): Promise<void>;
-  get(): Dataset;
-  replace(dataset: Dataset): void;
-  flush(): Promise<void>;
-  restore(dataset: Dataset): void;
+  commitReplace(dataset: Dataset): Promise<void>;
 }
 
 export async function commitImport(store: ImportStore, dataset: Dataset): Promise<void> {
-  await store.ready().catch(() => undefined);
-  const before = store.get();
   // Fresh ids for every imported record: a backup may come from another
   // account, and its ids are primary keys shared by all users.
-  store.replace(remapDatasetIds(dataset));
-  try {
-    await store.flush();
-  } catch (error) {
-    store.restore(before);
-    throw error;
-  }
+  await store.commitReplace(remapDatasetIds(dataset));
 }

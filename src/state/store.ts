@@ -1,35 +1,23 @@
 import { defaultDataset } from "../domain/defaults";
 import type { Dataset } from "../domain/types";
-import { createDefaultRepository, type Repository } from "../persistence/repository";
+import { createReadOnlyRepository, type Repository } from "../persistence/repository";
+import { AuthRequiredError, reportWriteError } from "../persistence/write-errors";
 
 /**
  * Minimal in-memory store: holds the dataset, persists every change through
  * the repository, and notifies subscribers so views can re-render.
  *
- * Rendering strategy: views subscribe and re-render (fully) on change — this
- * is a personal utility, not a stateful framework app.
+ * No optimistic updates: a mutation is applied to the in-memory dataset ONLY
+ * after the repository confirms the write (save + flush). If the backend
+ * rejects the write (network, RLS, expired session) or the user is a guest
+ * (read-only repository), the dataset stays exactly as it was before the
+ * call and the error is reported through `reportWriteError`.
  *
- * Backend swap (accounts): the repository is normally fixed for the store's
- * lifetime, but logging in/out must move the store between the guest
- * IndexedDB backend and the user's Supabase backend. `setRepository()`
- * re-binds the backend atomically (cache swapped before any async load,
- * notify exactly once at the end) so no render can ever observe the dataset
- * of the other backend. `ready()` completes only after the ACTIVE backend's
- * initial load has settled, so boot never renders one backend's data for
- * another's.
- *
- * Data safety — hydration gate: every repository used by the store may load
- * asynchronously (IndexedDB / Supabase). Until that load has settled the
- * in-memory dataset is only the empty default, so persisting a write at that
- * moment would overwrite the real stored data (the guest refresh data-loss
- * bug). To prevent that, writes issued before hydration are queued and
- * replayed on top of the loaded dataset instead of being written blind.
+ * Backend swap: logging in/out moves the store between the read-only guest
+ * repository (empty dataset, writes rejected) and the user's Supabase
+ * repository. `setRepository()` waits for pending writes, loads the new
+ * backend, then swaps repository + dataset atomically.
  */
-
-type PendingOp =
-  | { kind: "update"; mutate: (draft: Dataset) => void }
-  | { kind: "replace"; dataset: Dataset }
-  | { kind: "reset" };
 
 export class Store {
   private dataset: Dataset;
@@ -38,33 +26,33 @@ export class Store {
   private repository: Repository;
   /** True once `dataset` reflects the active repository's persisted data. */
   private hydrated = false;
-  /** Writes issued before hydration — replayed on top of the loaded data. */
-  private pending: PendingOp[] = [];
-  private draining = false;
+  /** Serializes async writes so each mutation sees the previous confirmed one. */
+  private writeChain: Promise<void> = Promise.resolve();
+  /** Outcome of the latest async write (flush() reports its failure). */
+  private lastWrite: Promise<void> = Promise.resolve();
 
-  constructor(repository: Repository = createDefaultRepository()) {
+  constructor(repository: Repository = createReadOnlyRepository()) {
     this.repository = repository;
-    // Provisional snapshot. For async backends this is the empty default
-    // until hydrate() adopts the stored dataset.
     this.dataset = repository.load();
     this.initialReady = this.hydrate(repository);
   }
 
-  /** Resolves once the ACTIVE backend's initial async load has settled AND
-   * the in-memory dataset reflects it. */
+  /** Resolves once the ACTIVE backend's initial async load has settled. */
   ready(): Promise<void> {
     return this.initialReady;
   }
 
-  /**
-   * Adopts the repository's asynchronously loaded dataset. Writes that
-   * arrived before the load settled are replayed on top of it, so a boot-time
-   * write can never overwrite persisted data with the empty default.
-   */
+  /** Current dataset snapshot. Do not mutate it directly — use update(). */
+  get(): Dataset {
+    return this.dataset;
+  }
+
+  /** True only when the active backend may persist writes (authenticated). */
+  canWrite(): boolean {
+    return this.hydrated && this.repository.canWrite();
+  }
+
   private hydrate(repository: Repository): Promise<void> {
-    // SyncRepositoryAdapter exposes the background IndexedDB/Supabase load;
-    // a plain synchronous repository (localStorage/memory) has none and its
-    // constructor load() is already final.
     const initial = repository.initialLoad?.();
     if (!initial) {
       this.hydrated = true;
@@ -73,112 +61,129 @@ export class Store {
     return initial
       .catch(() => undefined)
       .then(() => {
-        // A setRepository() swap already adopted the new backend — never
-        // clobber it with this one's (stale) load.
         if (this.repository !== repository) return;
         this.dataset = repository.load();
         this.hydrated = true;
-        if (this.pending.length > 0) {
-          this.flushPending();
-        } else {
-          this.notify();
-        }
+        this.notify();
       });
   }
 
-  /** Current dataset snapshot. Do not mutate it directly — use update(). */
-  get(): Dataset {
-    return this.dataset;
-  }
-
-  /** Waits until the active backend has stored every queued write.
-   *
-   * Rejects when the backend rejected the write, so a caller can report a
-   * real failure instead of a success that never reached storage. The
-   * repository's own flush reports the error; a plain synchronous repository
-   * (localStorage/memory) has nothing to wait for. */
+  /** Waits until the active backend has stored every queued write. */
   async flush(): Promise<void> {
-    if (!this.hydrated) await this.initialReady.catch(() => undefined);
+    await this.writeChain;
     await this.repository.flush?.();
+    await this.lastWrite;
   }
 
-  /** Restores a snapshot in memory WITHOUT persisting it (rollback of a write
-   * whose save failed). The next successful save re-syncs the backend. */
+  /** Restores a snapshot in memory WITHOUT persisting (kept for tests). */
   restore(dataset: Dataset): void {
     this.dataset = dataset;
     this.notify();
   }
 
-  /** Applies `mutate` to a clone, persists it, and notifies listeners.
-   * Before hydration the mutation is queued so it is applied to the loaded
-   * dataset rather than persisting the empty default over it. */
+  /**
+   * Applies `mutate` to a clone and persists it. The in-memory dataset and
+   * listeners change only after the backend confirms the write. Failures are
+   * reported (never swallowed) and leave the previous dataset untouched.
+   */
   update(mutate: (draft: Dataset) => void): void {
-    if (!this.hydrated) {
-      this.pending.push({ kind: "update", mutate });
-      return;
-    }
-    this.applyUpdate(mutate);
+    void this.commit(mutate).catch(() => undefined);
   }
 
-  /** Replaces the whole dataset (used by import in Phase 10) and persists. */
+  /** Same as update(), but the returned promise settles with the real result. */
+  commit(mutate: (draft: Dataset) => void): Promise<void> {
+    return this.commitNext(() => {
+      const draft: Dataset = structuredClone(this.dataset);
+      mutate(draft);
+      return draft;
+    });
+  }
+
+  /** Replaces the whole dataset (import) and persists after confirmation. */
   replace(dataset: Dataset): void {
-    if (!this.hydrated) {
-      this.pending.push({ kind: "replace", dataset });
-      return;
-    }
-    this.dataset = dataset;
-    this.repository.save(this.dataset);
-    this.notify();
+    void this.commitReplace(dataset).catch(() => undefined);
+  }
+
+  commitReplace(dataset: Dataset): Promise<void> {
+    return this.commitNext(() => dataset);
   }
 
   /** Discards all data and restores the default dataset. */
   reset(): void {
-    if (!this.hydrated) {
-      this.pending.push({ kind: "reset" });
-      return;
+    void this.commitReset().catch(() => undefined);
+  }
+
+  commitReset(): Promise<void> {
+    return this.commitNext(() => defaultDataset(), { clear: true });
+  }
+
+  private isSynchronous(): boolean {
+    return !this.repository.initialLoad && !this.repository.flush;
+  }
+
+  private commitNext(
+    buildNext: () => Dataset,
+    options: { clear?: boolean } = {},
+  ): Promise<void> {
+    // Synchronous backends (tests / memory repositories): confirmation is
+    // immediate, so apply before returning (no optimistic window exists).
+    if (this.hydrated && this.isSynchronous()) {
+      try {
+        if (!this.repository.canWrite()) throw new AuthRequiredError();
+        const next = buildNext();
+        if (options.clear) this.repository.clear();
+        this.repository.save(next);
+        this.dataset = next;
+        this.notify();
+        return Promise.resolve();
+      } catch (error) {
+        reportWriteError(error);
+        return Promise.reject(error);
+      }
     }
-    this.repository.clear();
-    this.dataset = this.repository.load();
-    this.notify();
+
+    const run = this.writeChain.then(async () => {
+      await this.initialReady.catch(() => undefined);
+      if (!this.repository.canWrite()) throw new AuthRequiredError();
+      const next = buildNext();
+      if (options.clear) this.repository.clear();
+      this.repository.save(next);
+      await this.repository.flush?.();
+      this.dataset = next;
+      this.notify();
+    });
+    this.lastWrite = run;
+    run.catch(() => undefined);
+    this.writeChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run.catch((error: unknown) => {
+      reportWriteError(error);
+      throw error;
+    });
   }
 
   /**
    * Re-binds the persistence backend in one atomic step and returns true on
    * success, false if the new backend's initial load failed (the old backend
-   * is kept active in that case to prevent data loss).
-   *
-   * Steps (ordered so no cross-backend leak is observable):
-   *  1. await the NEW backend's initial load first (the old backend stays
-   *     active during this window so any store.update() triggered by
-   *     visibilitychange, reminders, etc. still writes to the OLD repo);
-   *  2. if the load failed, bail out — the old backend stays active;
-   *  3. swap both repository AND dataset atomically — no window where the
-   *     store points at the new backend with stale/empty data;
-   *  4. notify exactly once at the end — listeners re-render the new data.
+   * is kept active in that case).
    */
   async setRepository(repository: Repository): Promise<boolean> {
-    // Let every queued write of the OLD backend finish first: an account swap
-    // must never drop a write, and a pending write must land in the backend
-    // it was issued for (previous account), never in the new one. A failed
-    // write must not block the swap.
+    await this.writeChain.catch(() => undefined);
     await (this.repository.flush?.() ?? Promise.resolve()).catch(() => undefined);
-    // Let the new repository's own initial-load promise settle (the Supabase
-    // adapter's load IS its background fetch) BEFORE swapping the backend.
     const initial = repository.initialLoad?.();
     if (initial) {
       let failed = false;
-      await initial.catch(() => { failed = true; });
+      await initial.catch(() => {
+        failed = true;
+      });
       if (failed) return false;
     }
     this.repository = repository;
     this.dataset = repository.load();
     this.hydrated = true;
-    if (this.pending.length > 0) {
-      // Replay writes that were queued before hydration on the new backend.
-      this.flushPending();
-    } else {
-      this.notify();
-    }
+    this.notify();
     return true;
   }
 
@@ -190,40 +195,6 @@ export class Store {
     };
   }
 
-  private applyUpdate(mutate: (draft: Dataset) => void): void {
-    const draft: Dataset = structuredClone(this.dataset);
-    mutate(draft);
-    this.dataset = draft;
-    this.repository.save(this.dataset);
-    this.notify();
-  }
-
-  /** Replays queued pre-hydration writes in order with a single persist. */
-  private flushPending(): void {
-    if (!this.hydrated || this.draining || this.pending.length === 0) return;
-    this.draining = true;
-    try {
-      while (this.pending.length > 0) {
-        const op = this.pending.shift();
-        if (!op) break;
-        if (op.kind === "update") {
-          const draft: Dataset = structuredClone(this.dataset);
-          op.mutate(draft);
-          this.dataset = draft;
-        } else if (op.kind === "replace") {
-          this.dataset = op.dataset;
-        } else {
-          this.repository.clear();
-          this.dataset = defaultDataset();
-        }
-      }
-      this.repository.save(this.dataset);
-      this.notify();
-    } finally {
-      this.draining = false;
-    }
-  }
-
   private notify(): void {
     for (const listener of this.listeners) {
       listener();
@@ -231,7 +202,6 @@ export class Store {
   }
 }
 
-/** Application-wide store. Created lazily-safe: browserStorage() falls back
- * to in-memory outside the browser, so importing this module is side-effect
- * free in tests and node contexts. */
+/** Application-wide store. Starts on the read-only guest repository; the
+ * data layer swaps it to Supabase once an authenticated session is restored. */
 export const store = new Store();

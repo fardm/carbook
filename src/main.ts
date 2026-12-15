@@ -9,6 +9,7 @@ import { registerThemeSync } from "./ui/theme";
 import {
   navAccountItemHtml,
   onNavAccountClicked,
+  openAccountModal,
   closeAccountModal,
 } from "./ui/account";
 import { mountNavDrawer, openNavDrawer } from "./ui/nav-drawer";
@@ -21,7 +22,11 @@ import {
   runReminderCheck,
 } from "./domain/reminder-checker";
 import { store } from "./state/store";
-import { WRITE_ERROR_EVENT } from "./persistence/write-errors";
+import {
+  WRITE_ERROR_EVENT,
+  isAuthRequiredError,
+  isSessionExpiredError,
+} from "./persistence/write-errors";
 
 import "./styles/fonts.css";
 import "./styles/tokens.css";
@@ -178,10 +183,18 @@ function showToast(message: string): void {
 }
 
 function boot(): void {
-  // A queued data write that the backend rejected (network, RLS, constraint)
-  // reaches the user here instead of being swallowed.
-  window.addEventListener(WRITE_ERROR_EVENT, () => {
-    showToast(t("common.saveFailed"));
+  // A data write that the backend rejected (network, RLS, constraint, expired
+  // session, or guest mode) reaches the user here instead of being swallowed.
+  window.addEventListener(WRITE_ERROR_EVENT, (event) => {
+    const error = (event as CustomEvent).detail;
+    if (isAuthRequiredError(error)) {
+      showToast(t("common.loginRequired"));
+      openAccountModal();
+      return;
+    }
+    showToast(
+      t(isSessionExpiredError(error) ? "account.errors.sessionExpired" : "common.saveFailed"),
+    );
   });
   registerThemeSync();
   renderNav();
@@ -191,17 +204,14 @@ function boot(): void {
   window.addEventListener("hashchange", render);
   registerServiceWorker();
 
-  // Account boot: restore the session, route the data layer to Supabase or
-  // IndexedDB, and keep the nav's account item in sync. When no Supabase env
-  // vars exist the app stays in guest mode (unchanged). The initial render
-  // above already painted the guest view; once the data layer is ready the
-  // views re-render from the (possibly cloud) dataset.
+  // Account boot: restore the session, route the data layer to Supabase (or
+  // the read-only guest repository when signed out), and keep the nav's
+  // account item in sync. The initial render above painted the guest view;
+  // once the data layer is ready the views re-render from the Supabase dataset.
   void initializeDataSource().then(() => {
     refreshNavAccountItem();
     // Reminder checks WRITE through the store, so they must only run after
-    // the active backend has hydrated. Running them during boot previously
-    // persisted the empty default dataset over the guest IndexedDB data
-    // (refresh data loss).
+    // the active backend has hydrated (authenticated users only).
     registerReminderChecks();
     // Any later login/logout also updates the nav entry immediately, and a
     // logout while the Account page is open closes any modal remnants.
@@ -223,10 +233,12 @@ function registerReminderChecks(): void {
   const run = (): void => {
     try {
       const today = new Date().toISOString().slice(0, 10);
-      store.update((draft) => {
-        advanceRecurringReminders(draft, today);
-      });
-      runReminderCheck(store.get(), today);
+      void store
+        .commit((draft) => {
+          advanceRecurringReminders(draft, today);
+        })
+        .then(() => runReminderCheck(store.get(), today))
+        .catch(() => undefined);
     } catch {
       /* a failed check must never break boot / resume */
     }

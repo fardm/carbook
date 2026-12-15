@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { bindDateFields, dateFieldHtml } from "../src/ui/date-field";
 import { defaultDataset } from "../src/domain/defaults";
 import { store } from "../src/state/store";
+import { createTestRepository } from "./helpers/test-repository";
 
 const LABEL = "تاریخ آخرین سرویس";
 
@@ -52,8 +53,9 @@ function heading(popover: HTMLElement): HTMLButtonElement {
   return popover.querySelector<HTMLButtonElement>("[data-df-heading]")!;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   document.body.innerHTML = "";
+  await store.setRepository(createTestRepository());
   store.replace(defaultDataset()); // calendar: "jalali"
 });
 

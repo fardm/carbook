@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Vehicle } from "../src/domain/types";
-import { createRepository, type Repository, type StorageBackend } from "../src/persistence/repository";
+import type { Repository } from "../src/persistence/repository";
 import { store } from "../src/state/store";
 import { renderTires } from "../src/views/tires";
+import { createTestRepository, memoryBackend } from "./helpers/test-repository";
 
 /**
  * The install form closes at once and the save continues in the background.
@@ -30,15 +31,6 @@ if (typeof window.matchMedia !== "function") {
       dispatchEvent: () => false,
     }),
   });
-}
-
-function memoryBackend(): StorageBackend {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key) => map.get(key) ?? null,
-    setItem: (key, value) => void map.set(key, value),
-    removeItem: (key) => void map.delete(key),
-  };
 }
 
 function vehicle(): Vehicle {
@@ -108,7 +100,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await store.setRepository(createRepository(memoryBackend()));
+  await store.setRepository(createTestRepository(memoryBackend()));
   seed();
 });
 
@@ -151,6 +143,7 @@ describe("tire install form", () => {
       load: () => store.get(),
       save: () => undefined,
       clear: () => undefined,
+      canWrite: () => true,
       flush: () => Promise.reject(new Error("ذخیره‌سازی ابری ناموفق بود")),
     };
     await store.setRepository(failing);

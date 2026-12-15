@@ -309,6 +309,7 @@ describe("Store.flush reports a failed backend write", () => {
       load: () => defaultDataset(),
       save: () => undefined,
       clear: () => undefined,
+      canWrite: () => true,
       flush,
     };
   }
@@ -329,7 +330,7 @@ describe("Store.flush reports a failed backend write", () => {
     await expect(store.flush()).resolves.toBeUndefined();
   });
 
-  it("restore() rolls the in-memory dataset back without persisting", () => {
+  it("restore() rolls the in-memory dataset back without persisting", async () => {
     let saves = 0;
     const store = new Store({
       ...repository(() => Promise.resolve()),
@@ -341,6 +342,7 @@ describe("Store.flush reports a failed backend write", () => {
     store.update((draft) => {
       draft.exportedAt = "2026-01-01T00:00:00.000Z";
     });
+    await store.flush();
     const savesAfterUpdate = saves;
     store.restore(before);
     expect(store.get().exportedAt).not.toBe("2026-01-01T00:00:00.000Z");

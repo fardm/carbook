@@ -39,10 +39,6 @@
       (function () {
         try {
           var saved = localStorage.getItem("carbook-landing-theme");
-          if (!saved) {
-            var stored = JSON.parse(localStorage.getItem("car-maintenance-tracker.dataset"));
-            saved = stored && stored.settings && stored.settings.theme;
-          }
           var dark =
             saved === "dark" ||
             (saved !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
@@ -146,9 +142,9 @@
             </section>
 
             <section class="legal-block">
-              <h2>۲. داده‌های محلی در مرورگر</h2>
+              <h2>۲. ذخیره‌سازی داده‌های خودرو</h2>
               <p>
-                در حالت استفاده مهمان (بدون ثبت حساب کاربری)، تمامی اطلاعات صرفاً روی مرورگر و حافظه دستگاه شما (مانند LocalStorage و IndexedDB) ذخیره می‌شوند. هیچ‌یک از این اطلاعات به هیچ سروری ارسال نمی‌شوند و با پاک کردن داده‌های مرورگر، از روی دستگاه حذف خواهند شد.
+                تمامی اطلاعات خودرو، سرویس‌ها، تعمیرات، لاستیک‌ها، هزینه‌ها و یادآوری‌ها در پایگاه داده ابری Supabase و فقط برای حساب کاربری شما (با محافظت Row Level Security) ذخیره می‌شوند. بدون ورود به حساب کاربری امکان ثبت یا تغییر اطلاعات وجود ندارد و در مرورگر فقط تنظیمات ظاهری رابط کاربری (مانند تم و تقویم) نگهداری می‌شود.
               </p>
             </section>
 
