@@ -88,6 +88,10 @@
   gap: var(--md-space-2);
 }
 
+.app-bar__vehicle-picker {
+  display: none;
+}
+
 /* --- Content --- */
 .app-content {
   flex: 1;
@@ -229,24 +233,42 @@
   .app-shell {
     display: grid;
     grid-template-columns: auto 1fr;
-    grid-template-rows: auto 1fr;
-    /* The app-bar (mobile header) is hidden on desktop; the sidebar brand
-     * lives inside the nav, so only nav + content areas exist here. */
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
-      "nav content"
+      "header header"
       "nav content";
   }
 
   .app-bar {
-    display: none; /* branding moved into the sidebar (.nav__brand) */
+    grid-area: header;
+    display: grid;
+    grid-template-columns: 232px 1fr;
+  }
+
+  .app-bar__inner {
+    grid-column: 2;
+  }
+
+  .app-bar__vehicle-picker {
+    display: flex;
+    align-items: center;
+    height: 100%;
+  }
+
+  .app-bar__vehicle-picker .nav__vehicle-picker {
+    margin-bottom: 0;
+  }
+
+  .app-bar .js-hamburger {
+    display: none;
   }
 
   .nav {
     position: sticky;
-    top: 0;
+    top: var(--md-app-bar-height);
     grid-area: nav;
     width: 232px;
-    height: 100dvh; /* shell fills the viewport — do NOT remove */
+    height: calc(100dvh - var(--md-app-bar-height));
     flex-direction: column;
     justify-content: flex-start;
     padding: var(--md-space-4) var(--md-space-3);
@@ -488,8 +510,12 @@
     display: none;
     position: absolute;
     top: calc(100% + 4px);
-    inset-inline: 0;
+    inset-inline-start: 0;
+    inset-inline-end: auto;
     z-index: 30;
+    min-width: 100%;
+    width: max-content;
+    max-width: calc(100vw - 32px);
     flex-direction: column;
     gap: var(--md-space-1);
     padding: var(--md-space-2);
@@ -565,6 +591,11 @@
     margin-top: auto;
   }
 
+  .nav__section:first-child {
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
   .nav__section {
     display: flex;
     flex-direction: column;
@@ -637,8 +668,12 @@
   display: none;
   position: absolute;
   top: calc(100% + 4px);
-  inset-inline: 0;
-  z-index: 40;
+      inset-inline-start: 0;
+    inset-inline-end: auto;
+    z-index: 40;
+    min-width: 100%;
+    width: max-content;
+    max-width: calc(100vw - 32px);
   flex-direction: column;
   gap: var(--md-space-1);
   padding: var(--md-space-2);

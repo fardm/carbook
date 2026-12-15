@@ -48,14 +48,6 @@ function renderNav(): void {
       <span>${t(`nav.${route.id}` as const)}</span>
     </a>`;
   nav.innerHTML = `
-    <div class="nav__brand">
-      <img class="app-bar__icon" src="/favicon.svg" alt="" width="24" height="24" />
-      <span class="app-bar__titles">
-        <span class="app-bar__title-main" id="nav-brand-title"></span>
-        <span class="app-bar__subtitle" id="nav-brand-subtitle"></span>
-      </span>
-    </div>
-    ${vehiclePickerHtml()}
     <div class="nav__sections">
       <section class="nav__section">
         <div class="nav__list nav__list--desktop">
@@ -104,6 +96,13 @@ function renderNav(): void {
   // Mobile-only slide-in menu with the full navigation list (no-op on desktop,
   // where CSS hides it).
   mountNavDrawer();
+  // Vehicle picker in the desktop header (hidden on mobile).
+  const headerPicker = document.getElementById("app-bar-vehicle-picker");
+  if (headerPicker) {
+    headerPicker.innerHTML = vehiclePickerHtml();
+    applyIcons();
+    bindVehiclePicker();
+  }
 }
 
 /** Fills the mobile header and desktop sidebar brand (main title +

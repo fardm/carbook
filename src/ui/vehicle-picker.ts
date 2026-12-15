@@ -52,6 +52,8 @@ let documentListenerBound = false;
 
 export function bindVehiclePicker(): void {
   document.querySelectorAll<HTMLButtonElement>(".js-vehicle-picker-toggle").forEach((button) => {
+    if (button.dataset.vpBound === "1") return;
+    button.dataset.vpBound = "1";
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       vehiclePickerOpen = !vehiclePickerOpen;
@@ -63,6 +65,8 @@ export function bindVehiclePicker(): void {
     });
   });
   document.querySelectorAll<HTMLButtonElement>(".nav__vehicle-picker__option[data-id]").forEach((button) => {
+    if (button.dataset.vpBound === "1") return;
+    button.dataset.vpBound = "1";
     button.addEventListener("click", () => {
       const id = button.dataset.id ?? null;
       if (id) {
