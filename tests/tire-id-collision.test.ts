@@ -203,6 +203,64 @@ describe("remapDatasetIds — imported backups", () => {
     // The source dataset is untouched.
     expect(dataset.tires[0].id).toBe("T-0001");
   });
+
+  it("keeps expense links after remapping category ids", () => {
+    const dataset = emptyDataset();
+    dataset.expenseCategories = [
+      {
+        id: "cat-1",
+        name: "شستشو",
+        isDefault: false,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    dataset.expenses = [
+      {
+        id: "expense-1",
+        vehicleId: VEHICLE,
+        title: "کارواش",
+        amount: 100000,
+        notes: "",
+        date: "2026-01-02",
+        categoryId: "cat-1",
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    for (const key of ["otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const) {
+      dataset[key] = [...dataset.expenses];
+    }
+
+    const remapped = remapDatasetIds(dataset);
+    const category = remapped.expenseCategories[0];
+    expect(category.id).not.toBe("cat-1");
+    expect(remapped.expenses[0].categoryId).toBe(category.id);
+    expect(remapped.otherExpenses[0].categoryId).toBe(category.id);
+    expect(remapped.manualExpenses[0].categoryId).toBe(category.id);
+  });
+
+  it("never creates an orphan categoryId during remapping", () => {
+    const dataset = emptyDataset();
+    dataset.expenses = [
+      {
+        id: "expense-1",
+        vehicleId: null,
+        title: "متفرقه",
+        amount: 1000,
+        notes: "",
+        date: "2026-01-02",
+        categoryId: "missing-category",
+        createdAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+      },
+    ];
+    for (const key of ["otherExpenses", "expenseHistory", "otherExpenseHistory", "customExpenses", "manualExpenses"] as const) {
+      dataset[key] = [...dataset.expenses];
+    }
+    const remapped = remapDatasetIds(dataset);
+    expect(remapped.expenses[0].categoryId).toBeNull();
+  });
 });
 
 describe("Store.flush reports a failed backend write", () => {

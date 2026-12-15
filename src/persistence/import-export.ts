@@ -2,7 +2,7 @@ import { CURRENT_VERSION } from "../domain/defaults";
 import { migrateRepairsInDataset } from "./repository";
 import { isIsoDate } from "../domain/odometer";
 import { isValidProductionYear } from "../domain/vehicle";
-import type { Dataset } from "../domain/types";
+import type { Dataset, ExpenseCategory } from "../domain/types";
 
 /**
  * JSON backup / restore (§40–§43).
@@ -25,6 +25,7 @@ export type ImportIssueKind =
   | "invalidValue"
   | "unsupportedVersion"
   | "duplicateId"
+  | "duplicateName"
   | "unknownReference";
 
 export interface ImportIssue {
@@ -173,6 +174,11 @@ export function validateImportText(text: string): ImportResult {
       issues.push({ path: field, kind: "missingField" });
     }
   }
+  // v15 adds standalone expense categories; v14 backups predate them and stay
+  // valid without the field.
+  if (parsed.version === CURRENT_VERSION && !("expenseCategories" in raw)) {
+    issues.push({ path: "expenseCategories", kind: "missingField" });
+  }
   if (issues.length > 0) return { ok: false, issues };
 
   validateExportedAt(raw.exportedAt, issues);
@@ -197,16 +203,27 @@ export function validateImportText(text: string): ImportResult {
   validateRepairs(raw.repairs, vehicleIds, repairIds, issues);
   validateRepairHistory(raw.repairHistory, vehicleIds, repairIds, issues);
 
+  const expenseCategoryIds = new Set<string>();
+  const validatedExpenseCategories: ExpenseCategory[] = [];
+  if ("expenseCategories" in raw) {
+    validateExpenseCategories(
+      raw.expenseCategories,
+      expenseCategoryIds,
+      validatedExpenseCategories,
+      issues,
+    );
+  }
+
   for (const key of EXPENSE_ALIAS_KEYS) {
     if (key in raw) {
       const seenIds = new Set<string>();
-      validateExpenses(raw[key], vehicleIds, seenIds, issues, key);
+      validateExpenses(raw[key], vehicleIds, expenseCategoryIds, seenIds, issues, key);
     }
   }
 
   if (issues.length > 0) return { ok: false, issues };
 
-  return { ok: true, dataset: assembleDataset(raw) };
+  return { ok: true, dataset: assembleDataset(raw, validatedExpenseCategories) };
 }
 
 /* --- Individual schema sections --- */
@@ -592,7 +609,10 @@ function checkVehicleField(
 }
 
 /** Builds the typed dataset. Only called when validation passed. */
-function assembleDataset(raw: Record<string, unknown>): Dataset {
+function assembleDataset(
+  raw: Record<string, unknown>,
+  expenseCategories: ExpenseCategory[],
+): Dataset {
   const mergedExpenses = mergeExpenseAliases(raw);
   const dataset: Dataset = {
     version: CURRENT_VERSION,
@@ -620,7 +640,7 @@ function assembleDataset(raw: Record<string, unknown>): Dataset {
     otherExpenseHistory: mergedExpenses,
     customExpenses: mergedExpenses,
     manualExpenses: mergedExpenses,
-    expenseCategories: (Array.isArray(raw.expenseCategories) ? raw.expenseCategories : []) as Dataset["expenseCategories"],
+    expenseCategories: expenseCategories.map((category) => ({ ...category })),
     tireEventItems: (raw.tireEventItems as Dataset["tireEventItems"]).map((item) => ({
       ...item,
       newStatus:
@@ -789,9 +809,47 @@ function validateRepairs(
   });
 }
 
+function validateExpenseCategories(
+  raw: unknown,
+  seenIds: Set<string>,
+  categories: ExpenseCategory[],
+  issues: ImportIssue[],
+): void {
+  const seenNames = new Set<string>();
+  forEachRow(raw, "expenseCategories", issues, (row, path) => {
+    const issuesBefore = issues.length;
+    checkId(row, path, seenIds, issues);
+    checkField(issues, row, "name", `${path}.name`, { type: "string", nonEmpty: true });
+    if (isNonEmptyString(row.name)) {
+      if (seenNames.has(row.name)) {
+        issues.push({ path: `${path}.name`, kind: "duplicateName" });
+      } else {
+        seenNames.add(row.name);
+      }
+    }
+    checkField(issues, row, "isDefault", `${path}.isDefault`, { type: "boolean" });
+    checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true }, (v) =>
+      Number.isFinite(Date.parse(v)),
+    );
+    checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true }, (v) =>
+      Number.isFinite(Date.parse(v)),
+    );
+    if (issues.length === issuesBefore) {
+      categories.push({
+        id: row.id as string,
+        name: row.name as string,
+        isDefault: row.isDefault as boolean,
+        createdAt: row.createdAt as string,
+        updatedAt: row.updatedAt as string,
+      });
+    }
+  });
+}
+
 function validateExpenses(
   raw: unknown,
   vehicleIds: Set<string>,
+  categoryIds: Set<string>,
   seenIds: Set<string>,
   issues: ImportIssue[],
   field: string = "expenses",
@@ -806,9 +864,28 @@ function validateExpenses(
       checkField(issues, row, "description", `${path}.description`, { type: "string" });
     }
     checkField(issues, row, "date", `${path}.date`, { type: "string", nonEmpty: true }, (v) => isIsoDate(v));
+    checkCategoryReference(row, path, categoryIds, issues);
     checkField(issues, row, "createdAt", `${path}.createdAt`, { type: "string", nonEmpty: true });
     checkField(issues, row, "updatedAt", `${path}.updatedAt`, { type: "string", nonEmpty: true });
   });
+}
+
+/** expense.categoryId must be null/absent or an id from the same backup. */
+function checkCategoryReference(
+  row: Record<string, unknown>,
+  path: string,
+  categoryIds: Set<string>,
+  issues: ImportIssue[],
+): void {
+  const value = row.categoryId;
+  if (value === null || value === undefined) return;
+  if (!isString(value)) {
+    issues.push({ path: `${path}.categoryId`, kind: "wrongType" });
+    return;
+  }
+  if (value === "" || !categoryIds.has(value)) {
+    issues.push({ path: `${path}.categoryId`, kind: "unknownReference" });
+  }
 }
 
 function validateRepairHistory(

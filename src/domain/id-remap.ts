@@ -26,6 +26,7 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
   const repairRecordIds = new Map<string, string>();
   const expenseIds = new Map<string, string>();
   const expenseCategoryIds = new Map<string, string>();
+  const existingCategoryIds = new Set(dataset.expenseCategories.map((category) => category.id));
 
   const remap = (map: Map<string, string>, id: string): string => {
     if (id === "") return id;
@@ -35,6 +36,11 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
     map.set(id, next);
     return next;
   };
+
+  // Never mint a fresh id for an unknown category: that would turn a dangling
+  // reference into an orphan that can never resolve to a row.
+  const remapCategoryId = (id: string | null | undefined): string | null =>
+    id && existingCategoryIds.has(id) ? remap(expenseCategoryIds, id) : null;
 
   return {
     version: dataset.version,
@@ -99,37 +105,37 @@ export function remapDatasetIds(dataset: Dataset): Dataset {
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
-      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+      categoryId: remapCategoryId(expense.categoryId),
     })),
     otherExpenses: dataset.otherExpenses.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
-      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+      categoryId: remapCategoryId(expense.categoryId),
     })),
     expenseHistory: dataset.expenseHistory.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
-      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+      categoryId: remapCategoryId(expense.categoryId),
     })),
     otherExpenseHistory: dataset.otherExpenseHistory.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
-      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+      categoryId: remapCategoryId(expense.categoryId),
     })),
     customExpenses: dataset.customExpenses.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
-      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+      categoryId: remapCategoryId(expense.categoryId),
     })),
     manualExpenses: dataset.manualExpenses.map((expense) => ({
       ...expense,
       id: remap(expenseIds, expense.id),
       vehicleId: expense.vehicleId ? remap(vehicleIds, expense.vehicleId) : null,
-      categoryId: expense.categoryId ? remap(expenseCategoryIds, expense.categoryId) : null,
+      categoryId: remapCategoryId(expense.categoryId),
     })),
     expenseCategories: dataset.expenseCategories.map((category) => ({
       ...category,

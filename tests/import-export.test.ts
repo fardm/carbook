@@ -439,3 +439,129 @@ describe("failure is atomic", () => {
     expect(result.issues.length).toBeGreaterThan(0);
   });
 });
+
+describe("validateImportText — expense categories", () => {
+  const category = (id: string, name: string) => ({
+    id,
+    name,
+    isDefault: false,
+    createdAt: "2026-09-01T08:00:00.000Z",
+    updatedAt: "2026-09-01T08:00:00.000Z",
+  });
+
+  function datasetWithCategory(): Dataset {
+    const d = cloneValid();
+    d.expenseCategories = [category("c1", "شستشو")];
+    d.expenses = [
+      {
+        id: "e1",
+        vehicleId: "v1",
+        title: "کارواش",
+        amount: 150000,
+        notes: "",
+        date: "2026-09-02",
+        categoryId: "c1",
+        createdAt: "2026-09-02T08:00:00.000Z",
+        updatedAt: "2026-09-02T08:00:00.000Z",
+      },
+    ];
+    return d;
+  }
+
+  it("imports custom categories and keeps the expense link", () => {
+    const d = datasetWithCategory();
+    const result = validateImportText(textOf(d));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.dataset.expenseCategories).toEqual(d.expenseCategories);
+    expect(result.dataset.expenses[0].categoryId).toBe("c1");
+    expect(result.dataset.otherExpenses[0].categoryId).toBe("c1");
+  });
+
+  it("uses only validated category fields when assembling", () => {
+    const d = datasetWithCategory();
+    (d.expenseCategories[0] as unknown as Record<string, unknown>).extra = "drop-me";
+    const result = validateImportText(textOf(d));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.dataset.expenseCategories[0]).toEqual(category("c1", "شستشو"));
+  });
+
+  it("requires expenseCategories in a v15 file", () => {
+    const raw = JSON.parse(validText()) as Record<string, unknown>;
+    delete raw.expenseCategories;
+    expectIssue(JSON.stringify(raw), "expenseCategories", "missingField");
+  });
+
+  it("rejects a wrong-typed expenseCategories field", () => {
+    const d = cloneValid();
+    (d as unknown as Record<string, unknown>).expenseCategories = {};
+    expectIssue(textOf(d), "expenseCategories", "wrongType");
+  });
+
+  it("keeps v14 backups without expenseCategories valid", () => {
+    const d = cloneValid();
+    d.version = CURRENT_VERSION - 1;
+    delete (d as unknown as Record<string, unknown>).expenseCategories;
+    const result = validateImportText(textOf(d));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.dataset.version).toBe(CURRENT_VERSION);
+    expect(result.dataset.expenseCategories).toEqual([]);
+  });
+
+  it("rejects incomplete categories", () => {
+    for (const field of ["name", "isDefault", "createdAt", "updatedAt"] as const) {
+      const d = datasetWithCategory();
+      delete (d.expenseCategories[0] as unknown as Record<string, unknown>)[field];
+      const result = validateImportText(textOf(d));
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(
+        result.issues.some(
+          (issue) => issue.path === `expenseCategories[0].${field}` && issue.kind === "missingField",
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("rejects invalid category field values", () => {
+    const blankName = datasetWithCategory();
+    blankName.expenseCategories[0].name = "   ";
+    expectIssue(textOf(blankName), "expenseCategories[0].name", "invalidValue");
+
+    const badDefault = datasetWithCategory();
+    (badDefault.expenseCategories[0] as unknown as Record<string, unknown>).isDefault = "true";
+    expectIssue(textOf(badDefault), "expenseCategories[0].isDefault", "wrongType");
+
+    const badDate = datasetWithCategory();
+    badDate.expenseCategories[0].createdAt = "not-a-date";
+    expectIssue(textOf(badDate), "expenseCategories[0].createdAt", "invalidValue");
+  });
+
+  it("rejects duplicate category ids and duplicate names", () => {
+    const duplicateId = datasetWithCategory();
+    duplicateId.expenseCategories.push(category("c1", "دیگر"));
+    expectIssue(textOf(duplicateId), "expenseCategories[1].id", "duplicateId");
+
+    const duplicateName = datasetWithCategory();
+    duplicateName.expenseCategories.push(category("c2", "شستشو"));
+    expectIssue(textOf(duplicateName), "expenseCategories[1].name", "duplicateName");
+  });
+
+  it("rejects an expense whose categoryId is missing from the file", () => {
+    const d = datasetWithCategory();
+    d.expenses[0].categoryId = "ghost-category";
+    expectIssue(textOf(d), "expenses[0].categoryId", "unknownReference");
+  });
+
+  it("rejects a wrong-typed categoryId and accepts null", () => {
+    const wrongType = datasetWithCategory();
+    (wrongType.expenses[0] as unknown as Record<string, unknown>).categoryId = 7;
+    expectIssue(textOf(wrongType), "expenses[0].categoryId", "wrongType");
+
+    const uncategorized = datasetWithCategory();
+    uncategorized.expenses[0].categoryId = null;
+    expect(validateImportText(textOf(uncategorized)).ok).toBe(true);
+  });
+});

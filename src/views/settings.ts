@@ -13,7 +13,7 @@ import {
   type ImportIssue,
   type ImportIssueKind,
 } from "../persistence/import-export";
-import { remapDatasetIds } from "../domain/id-remap";
+import { commitImport } from "../services/import-service";
 import { store } from "../state/store";
 import { createId } from "../domain/ids";
 import { ensureDefaultExpenseCategories } from "./expenses";
@@ -40,12 +40,16 @@ interface SettingsViewState {
   issues: ImportIssue[] | null;
   /** True right after a successful import (dismissible). */
   imported: boolean;
+  /** Real backend error shown when saving an import failed; null otherwise. */
+  saveError: string | null;
+  /** True while the replaced dataset is being persisted. */
+  importing: boolean;
   /** Expense category create/edit form. */
   categoryForm: { mode: "add" } | { mode: "edit"; id: string } | null;
   categoryFormValues: Record<string, string>;
 }
 
-const state: SettingsViewState = { pending: null, issues: null, imported: false, categoryForm: null, categoryFormValues: {} };
+const state: SettingsViewState = { pending: null, issues: null, imported: false, saveError: null, importing: false, categoryForm: null, categoryFormValues: {} };
 
 const THEME_KEYS: Record<ThemePreference, MessageKey> = {
   system: "settings.themeSystem",
@@ -79,6 +83,7 @@ const ISSUE_KEYS: Record<ImportIssueKind, MessageKey> = {
   unsupportedVersion: "settings.issue.unsupportedVersion",
   duplicateId: "settings.issue.duplicateId",
   unknownReference: "settings.issue.unknownReference",
+  duplicateName: "settings.issue.duplicateName",
 };
 
 /** Show at most this many issues in the error list. */
@@ -282,6 +287,7 @@ function restoreCardHtml(): string {
         </label>
       </div>
       ${state.imported ? successBoxHtml() : ""}
+      ${state.saveError ? saveErrorBoxHtml(state.saveError) : ""}
       ${state.issues ? errorBoxHtml(state.issues) : ""}
       ${state.pending ? previewHtml(state.pending) : ""}
     </section>
@@ -294,6 +300,16 @@ function successBoxHtml(): string {
       <span data-icon="circle-check"></span>
       <span>${t("settings.restoreSuccess")}</span>
       <button type="button" class="btn btn--text js-dismiss-success">${t("settings.dismiss")}</button>
+    </div>
+  `;
+}
+
+function saveErrorBoxHtml(message: string): string {
+  return `
+    <div class="box box--error settings-errors" role="alert">
+      <div class="settings-errors__title">${t("settings.restoreFailedTitle")}</div>
+      <p>${t("settings.restoreFailedLead")}</p>
+      <p dir="ltr"><code>${escHtml(message)}</code></p>
     </div>
   `;
 }
@@ -464,7 +480,7 @@ function bind(container: HTMLElement): void {
   });
   bindImportDropzone(container, fileInput);
   container.querySelector<HTMLButtonElement>(".js-confirm-import")?.addEventListener("click", () => {
-    confirmImport();
+    void confirmImport(container);
   });
   container.querySelector<HTMLButtonElement>(".js-cancel-import")?.addEventListener("click", () => {
     state.pending = null;
@@ -610,6 +626,7 @@ function bindImportDropzone(container: HTMLElement, fileInput: HTMLInputElement 
 
 function processImportFile(container: HTMLElement, file: File): void {
   state.imported = false;
+  state.saveError = null;
   state.issues = null;
   state.pending = null;
   void file
@@ -629,18 +646,38 @@ function processImportFile(container: HTMLElement, file: File): void {
     });
 }
 
-/** Replaces the whole dataset only after explicit confirmation (§42). */
-function confirmImport(): void {
+/** Replaces the whole dataset only after explicit confirmation (§42).
+ * Success is reported only after storage confirms the write; a failed write
+ * rolls memory back and shows the real backend error. */
+async function confirmImport(container: HTMLElement): Promise<void> {
   const pending = state.pending;
-  if (!pending) return;
-  // Decision 27: clear local state BEFORE the store write so the
-  // notify-driven re-render shows the success state, not the stale preview.
+  if (!pending || state.importing) return;
   state.pending = null;
+  state.imported = false;
+  state.saveError = null;
+  state.importing = true;
+  try {
+    // Fresh ids, awaited storage, and rollback on failure live in the service.
+    await commitImport(store, pending.dataset);
+  } catch (error) {
+    state.importing = false;
+    state.imported = false;
+    state.saveError = backendErrorMessage(error) ?? t("settings.restoreFailed");
+    redraw(container);
+    return;
+  }
+  state.importing = false;
   state.imported = true;
-  // Fresh ids for every imported record: a backup may come from another
-  // account, and its ids are primary keys shared by all users. Keeping them
-  // would make the cloud save hit another user's rows (RLS error 42501).
-  store.replace(remapDatasetIds(pending.dataset));
+  redraw(container);
+}
+
+/** Real backend message when the error has one, else null. */
+function backendErrorMessage(error: unknown): string | null {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim() !== "") return message;
+  }
+  return error instanceof Error && error.message.trim() !== "" ? error.message : null;
 }
 
 /** Re-renders without notifying the store (pure view-local transitions). */

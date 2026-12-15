@@ -103,8 +103,7 @@ export class SupabaseRepository implements AsyncRepository {
     await this.saveSettings(stamp);
     await this.saveTires(stamp);
     await this.saveRepairs(stamp);
-    await this.saveExpenses(stamp);
-    await this.saveExpenseCategories(stamp);
+    await this.saveExpensesAndCategories(stamp);
   }
 
   /** Deletes ALL of the user's rows (used by account deletion flows and
@@ -115,8 +114,9 @@ export class SupabaseRepository implements AsyncRepository {
     await this.deleteFrom(CLOUD_TABLES.tires);
     await this.deleteFrom(CLOUD_TABLES.repairHistory);
     await this.deleteFrom(CLOUD_TABLES.repairs);
-    await this.deleteFrom(CLOUD_TABLES.expenseCategories);
+    // expenses reference expense_categories: delete children before parents.
     await this.deleteFrom(CLOUD_TABLES.expenses);
+    await this.deleteFrom(CLOUD_TABLES.expenseCategories);
     await this.deleteFrom(CLOUD_TABLES.serviceHistory);
     await this.deleteFrom(CLOUD_TABLES.maintenanceItems);
     await this.deleteFrom(CLOUD_TABLES.reminders);
@@ -251,16 +251,18 @@ export class SupabaseRepository implements AsyncRepository {
     await this.deleteMissing(CLOUD_TABLES.repairs, repairRows.map((r) => r.id));
   }
 
-  private async saveExpenses(dataset: Dataset): Promise<void> {
-    const rows = datasetToExpenseRows(dataset, this.userId);
-    if (rows.length > 0) await this.upsert(CLOUD_TABLES.expenses, rows);
-    await this.deleteMissing(CLOUD_TABLES.expenses, rows.map((r) => r.id));
-  }
-
-  private async saveExpenseCategories(dataset: Dataset): Promise<void> {
-    const rows = datasetToExpenseCategoryRows(dataset, this.userId);
-    if (rows.length > 0) await this.upsert(CLOUD_TABLES.expenseCategories, rows);
-    await this.deleteMissing(CLOUD_TABLES.expenseCategories, rows.map((r) => r.id));
+  /**
+   * Expenses carry a category_id foreign key. Upsert categories first so
+   * every referenced parent exists, and delete missing expenses before
+   * missing categories so no child row is left pointing at a deleted parent.
+   */
+  private async saveExpensesAndCategories(dataset: Dataset): Promise<void> {
+    const categoryRows = datasetToExpenseCategoryRows(dataset, this.userId);
+    const expenseRows = datasetToExpenseRows(dataset, this.userId);
+    if (categoryRows.length > 0) await this.upsert(CLOUD_TABLES.expenseCategories, categoryRows);
+    if (expenseRows.length > 0) await this.upsert(CLOUD_TABLES.expenses, expenseRows);
+    await this.deleteMissing(CLOUD_TABLES.expenses, expenseRows.map((r) => r.id));
+    await this.deleteMissing(CLOUD_TABLES.expenseCategories, categoryRows.map((r) => r.id));
   }
 
   private async saveSettings(dataset: Dataset): Promise<void> {
