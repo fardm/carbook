@@ -234,8 +234,7 @@
     align-items: stretch;
   }
 
-  /* Bottom bar keeps four entries: سرویس‌ها، تعمیرات، لاستیک‌ها and بیشتر. */
-  .nav .nav__list .nav__item[data-route="vehicle"],
+  /* Bottom bar keeps four entries: خانه، سرویس‌ها، خودروها and بیشتر. */
   .nav .nav__list .nav__item[data-route="reminders"],
   .nav .nav__list .nav__item[data-route="expenses"],
   .nav .nav__list .nav__item[data-route="settings"],

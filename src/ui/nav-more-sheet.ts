@@ -7,7 +7,7 @@ import { auth } from "../supabase/auth";
 const SHEET_ID = "nav-more-sheet";
 
 function sheetContentHtml(): string {
-  const routeIds = ["vehicle", "tires", "reminders", "expenses", "settings"] as const;
+  const routeIds = ["repairs", "tires", "reminders", "expenses", "settings"] as const;
   const routes = navRoutes.filter((r) => routeIds.includes(r.id as any));
   const routeItem = (route: (typeof navRoutes)[number]) => `
     <a class="nav-more-sheet__item" href="#${route.hash}" data-route="${route.id}">
