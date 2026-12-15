@@ -24,8 +24,10 @@ function drawerContentHtml(): string {
           <span data-icon="x"></span>
         </button>
       </div>
-      <div class="nav-drawer__body">
+      <div class="nav-drawer__picker">
         ${vehiclePickerHtml()}
+      </div>
+      <div class="nav-drawer__sections-scroll">
         <div class="nav__sections">
           <section class="nav__section">
             <div class="nav__list nav__list--drawer">
@@ -84,7 +86,6 @@ export function mountNavDrawer(): void {
 export function openNavDrawer(): void {
   const drawer = document.getElementById(DRAWER_ID);
   if (!drawer) return;
-  bindVehiclePicker();
   drawer.classList.add("nav-drawer--open");
   document.body.classList.add("nav-drawer-open");
 }

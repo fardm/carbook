@@ -589,12 +589,18 @@
 }
 
 /* Mobile drawer mirrors the desktop sidebar. */
-.nav-drawer__body {
+.nav-drawer__picker {
+  position: relative;
+  flex: 0 0 auto;
+  padding: var(--md-space-2);
+}
+
+.nav-drawer__sections-scroll {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--md-space-3);
-  flex: 1 1 auto;
   overflow-y: auto;
+  padding: var(--md-space-2) var(--md-space-2) 0;
 }
 
 .nav-drawer .nav__vehicle-picker {
@@ -629,16 +635,19 @@
 
 .nav-drawer .nav__vehicle-picker__menu {
   display: none;
-  position: static;
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  z-index: 40;
   flex-direction: column;
   gap: var(--md-space-1);
   padding: var(--md-space-2);
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: var(--md-shape-large);
   background-color: var(--md-sys-color-surface-container);
+  box-shadow: var(--md-elevation-2, 0 4px 12px rgba(0, 0, 0, 0.12));
   max-height: 240px;
   overflow-y: auto;
-  margin-top: var(--md-space-2);
 }
 
 .nav-drawer .nav__vehicle-picker.is-open .nav__vehicle-picker__menu {

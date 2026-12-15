@@ -92,9 +92,11 @@ function renderNav(): void {
   bindVehiclePicker();
   // Keep the desktop vehicle picker in sync with store changes (add/delete/active).
   store.subscribe(() => {
-    const picker = document.querySelector<HTMLElement>(".nav__vehicle-picker");
-    if (picker) {
-      picker.outerHTML = vehiclePickerHtml();
+    const pickers = Array.from(document.querySelectorAll<HTMLElement>(".nav__vehicle-picker"));
+    if (pickers.length > 0) {
+      pickers.forEach((picker) => {
+        picker.outerHTML = vehiclePickerHtml();
+      });
       applyIcons();
       bindVehiclePicker();
     }
