@@ -10,6 +10,7 @@ export const fa = {
     subtitle: "دفترچه نگهداری خودرو",
   },
   nav: {
+    home: "خانه",
     vehicle: "خودروها",
     maintenance: "سرویس‌ها",
     repairs: "تعمیرات",
@@ -397,6 +398,9 @@ export const fa = {
     errorInvalidOdometer: "کیلومتر باید عددی صحیح و غیرمنفی باشد.",
   },
   view: {
+    home: {
+      title: "خانه",
+    },
     maintenance: {
       title: "سرویس‌ها",
     },

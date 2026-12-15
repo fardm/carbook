@@ -63,6 +63,7 @@ function renderNav(): void {
     </div>
     <div class="nav__list nav__list--mobile nav__list">
       ${navRoutes
+        .filter((route) => ["home", "maintenance", "repairs"].includes(route.id))
         .map(
           (route) => `
             <a class="nav__item" href="#${route.hash}" data-route="${route.id}">
@@ -72,7 +73,6 @@ function renderNav(): void {
           `,
         )
         .join("")}
-      ${navAccountItemHtml()}
       <button type="button" class="nav__item nav__item--more js-nav-more"
         aria-label="${t("nav.more")}">
         <span data-icon="more-horizontal"></span>
@@ -123,7 +123,7 @@ function setAppTitles(): void {
  * Routes that moved into the mobile «بیشتر» drawer. On the bottom bar their
  * entry is hidden, so the بیشتر button carries the active state instead.
  */
-const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["reminders", "expenses", "settings", "account"];
+const DRAWER_ONLY_ROUTES: readonly RouteId[] = ["tires", "reminders", "expenses", "settings", "account"];
 
 function setActiveNav(routeId: RouteId): void {
   document.querySelectorAll<HTMLElement>(".nav__item").forEach((item) => {
@@ -145,8 +145,16 @@ function setActiveNav(routeId: RouteId): void {
 
 let disposeView: (() => void) | undefined;
 
+function isMobileViewport(): boolean {
+  return window.matchMedia("(max-width: 899.98px)").matches;
+}
+
 function render(): void {
   const routeId = parseHash(window.location.hash);
+  if (routeId === "home" && !isMobileViewport()) {
+    window.location.hash = "#/vehicle";
+    return;
+  }
   const container = document.getElementById("app-content");
   if (!container) return;
   // Leave the previous view: unsubscribe it from the store before swapping.
@@ -226,6 +234,9 @@ function boot(): void {
     );
   });
   registerThemeSync();
+  if (isMobileViewport() && (!window.location.hash || window.location.hash === "#/")) {
+    window.location.hash = "#/home";
+  }
   renderNav();
   setAppTitles();
   bindNavAccount();

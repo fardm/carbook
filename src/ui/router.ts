@@ -23,6 +23,7 @@ const REPAIR_DETAIL_RE = /^\/repairs\/([^/]+)$/;
 const TIRE_DETAIL_RE = /^\/tires\/([^/]+)$/;
 
 export type RouteId =
+  | "home"
   | "maintenance"
   | "repairs"
   | "vehicle"
@@ -47,6 +48,7 @@ export interface RouteDef {
  * which is a button, not a route link.
  */
 export const routes: readonly RouteDef[] = [
+  { id: "home", hash: "/home", icon: "home" },
   { id: "vehicle", hash: "/vehicle", icon: "car-front" },
   { id: "maintenance", hash: "/maintenance", icon: "shield-check" },
   { id: "repairs", hash: "/repairs", icon: "wrench" },

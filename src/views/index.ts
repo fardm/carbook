@@ -3,6 +3,7 @@ import { leaveAccountView, renderAccount } from "./account";
 import { renderReminders } from "./reminders";
 import { renderExpenses } from "./expenses";
 import { renderRepairs } from "./repairs";
+import { renderHome } from "./home";
 import { renderServices } from "./services";
 import { renderSettings } from "./settings";
 import { renderTires } from "./tires";
@@ -12,6 +13,7 @@ import { renderVehicle } from "./vehicle";
 export type ViewRenderer = (container: HTMLElement) => (() => void) | void;
 
 const views: Record<RouteId, ViewRenderer> = {
+  home: renderHome,
   maintenance: renderServices,
   repairs: renderRepairs,
   vehicle: renderVehicle,
