@@ -212,9 +212,10 @@ function expensesViewHtml(): string {
       ${vehicleMenuHtml(dataset, vehicleId)}
     </div>
     ${expensesTabsHtml()}
-    <div class="expenses-panel" role="tabpanel" id="expense-panel-${state.activeTab}" aria-labelledby="expense-tab-${state.activeTab}">
+    <div class="expenses-panel ${state.activeTab === "table" ? "expenses-panel--fab" : ""}" role="tabpanel" id="expense-panel-${state.activeTab}" aria-labelledby="expense-tab-${state.activeTab}">
       ${body}
     </div>
+    ${state.activeTab === "table" && vehicleId ? `<div class="fab-bar fab-bar--page"><button type="button" class="btn btn--filled js-add-expense" ${dataset.vehicles.length === 0 ? "disabled" : ""}><span data-icon="plus"></span> ثبت هزینه جدید</button></div>` : ""}
     ${state.customOpen ? customRangeModalHtml() : ""}
     ${state.expenseForm ? expenseModalHtml() : ""}
     ${state.categoryForm ? categoryModalHtml() : ""}

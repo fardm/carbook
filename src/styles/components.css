@@ -5172,3 +5172,9 @@ th:has(.expenses-sort--desc) .expenses-sort-header {
     display: none;
   }
 }
+
+@media (max-width: 899.98px) {
+  .expenses-panel--fab {
+    padding-bottom: 112px;
+  }
+}
